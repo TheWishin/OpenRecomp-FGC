@@ -13,7 +13,9 @@ from openrecomp.adapters.base import Adapter
 from openrecomp.adapters.t5_controls import Controls
 from test_controls_adapter import Capture, Device, Poller, PortMap, Ref, Slot, Subject
 
-REAL_ROOT = os.environ.get("T5DR_ROOT") or "C:/T5DROnline"
+# Only an explicitly named copy: never the developer tree or an owner install by default (the test drives the
+# real launcher code against it).
+REAL_ROOT = os.environ.get("T5DR_ROOT") or ""
 
 
 class FileChanged(Exception):
@@ -214,7 +216,8 @@ class Migration(unittest.TestCase):
         self.assertTrue(os.path.exists(copy))                      # never touched
 
 
-@unittest.skipUnless(os.path.isfile(os.path.join(REAL_ROOT, "launcher", "controls_edit.py")), "no T5DR install here")
+@unittest.skipUnless(REAL_ROOT and os.path.isfile(os.path.join(REAL_ROOT, "launcher", "controls_edit.py")),
+                     "set T5DR_ROOT to a T5DR copy (never an install) to run this")
 class AgainstT5DRLauncher(unittest.TestCase):
     """The real controls_edit.ControlsEditor + DevicePoller of the install, scripted pads (T5_PAD_FILE)."""
 
