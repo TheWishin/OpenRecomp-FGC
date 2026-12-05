@@ -28,6 +28,9 @@ def onoff(value):
 class Adapter:
     """A game that is not there (yet). Every method has the answer of a game with nothing to show."""
     native_label = ""
+    missing_hint = ""                       # what the shelf and the Build page say when the game is not found
+    adding_text = "@progress.installing"    # shown while a chosen game folder is added (source_state id "folder")
+    checking_text = "@progress.installing"  # shown while another chosen file is checked (any other source id)
 
     @staticmethod
     def message(key, **values):
@@ -42,6 +45,10 @@ class Adapter:
     # ---------------------------------------------------------------- state
     def found(self):
         return False
+
+    def shelf_visible(self):
+        """A manifest with "shelf": "found" shows its tile only when this is True (default: the game is found)."""
+        return self.found()
 
     def setup_root(self):
         """An installed release that can be updated, even if its old runtime cannot load."""
@@ -387,6 +394,13 @@ class Missing(Adapter):
     def __init__(self, manifest, config=None):
         super().__init__(manifest, config)
         self._source_state = dict(running=False, result="", id="", ok=False)
+        if self.m.get("adapter") == "t4":
+            # A Tekken 4 folder is added here before the game is found: the T4 adapter's own texts, as on its pages.
+            try:
+                from .t4 import T4
+                self.adding_text, self.checking_text = T4.adding_text, T4.checking_text
+            except Exception:  # noqa: BLE001 -- without the T4 code the neutral text stays
+                pass
 
     def existing_installs(self, parent=""):
         if self.m.get("adapter") == "t5dr":
@@ -416,7 +430,7 @@ class Missing(Adapter):
         if self.m.get("adapter") == "t4":
             from .t4_install import install_source
             if self._source_state["running"]:
-                return "@t4.installing"
+                return self.adding_text
             self._source_state = dict(running=True, result="", id=sid, ok=False)
 
             def install():
@@ -432,7 +446,7 @@ class Missing(Adapter):
             except Exception:  # noqa: BLE001 -- a missing worker must not leave the launcher permanently busy
                 self._source_state = dict(running=False, result="@t4.install_failed", id=sid, ok=False)
                 return "@t4.install_failed"
-            return "@t4.installing"
+            return self.adding_text
         if self.m.get("adapter") == "t5dr":
             from .t5dr import root_candidates
             choices = root_candidates(path)

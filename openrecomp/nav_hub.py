@@ -212,7 +212,13 @@ class Hub:
             prompts.append(self.prompt("x", "@hide_result" if self.show_results else "@show_result"))
         arcade_drawer = any(arcade.get(name) for name in ("optionsOpen", "moreOpen", "helpOpen"))
         room_flow = sec == "online" and self.__dict__.get("room_flow", {}).get(g.id)
-        prompts.append(self.prompt("back", "@cancel" if room_flow else "@arcade.close" if arcade_drawer else "@main_menu.title" if g.id in getattr(self, "main_menu_visited", set()) else "@games"))
+        direct_back = None
+        if sec == "online" and not room_flow and not arcade_drawer and self._direct_online(g):
+            # B on the direct page returns where it was opened from (_direct_online_back)
+            direct_back = ("@online_ui.login_back" if g.id in self.__dict__.get("direct_from_card", set())
+                           else "@back" if g.id in self.__dict__.get("direct_from_settings", set()) else None)
+        prompts.append(self.prompt("back", "@cancel" if room_flow else "@arcade.close" if arcade_drawer else direct_back
+                                   or ("@main_menu.title" if g.id in getattr(self, "main_menu_visited", set()) else "@games")))
         if g.a.ready() and not (sec == "online" and (g.m.get("adapter") in ("t4", "t5dr")
                 or getattr(g.a, "online_supported", lambda: False)())):
             prompts.append(self.prompt("play", "@play"))

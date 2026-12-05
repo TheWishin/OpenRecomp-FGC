@@ -42,5 +42,30 @@
                           "target":  "licenses/sources/pyside-setup-everywhere-src-6.8.2.1.zip",
                           "licenses_prefix":  "licenses/PySide6"
                       }
-                  ]
+                  ],
+    "omit":  [
+              "Lib/site-packages/PySide6/assistant.exe",
+              "Lib/site-packages/PySide6/designer.exe",
+              "Lib/site-packages/PySide6/linguist.exe",
+              "Lib/site-packages/PySide6/lrelease.exe",
+              "Lib/site-packages/PySide6/lupdate.exe",
+              "Lib/site-packages/PySide6/qmlcachegen.exe",
+              "Lib/site-packages/PySide6/qmlformat.exe",
+              "Lib/site-packages/PySide6/qmlimportscanner.exe",
+              "Lib/site-packages/PySide6/qmllint.exe",
+              "Lib/site-packages/PySide6/qmlls.exe",
+              "Lib/site-packages/PySide6/qmltyperegistrar.exe",
+              "Lib/site-packages/PySide6/rcc.exe",
+              "Lib/site-packages/PySide6/svgtoqml.exe",
+              "Lib/site-packages/PySide6/uic.exe",
+              "Lib/site-packages/PySide6/Qt6DesignerComponents.dll",
+              "Lib/site-packages/PySide6/include/",
+              "*.lib",
+              "*.pyi",
+              "Lib/site-packages/PySide6/typesystems/",
+              "Lib/site-packages/PySide6/glue/",
+              "Lib/site-packages/PySide6/doc/",
+              "Lib/site-packages/PySide6/scripts/",
+              "Lib/site-packages/PySide6/translations/*.qm"
+          ]
 }

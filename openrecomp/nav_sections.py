@@ -3,6 +3,7 @@ import os
 from datetime import datetime
 
 from . import i18n, nav_playtime
+from .nav_shelf import source_busy_text
 
 
 class Sections:
@@ -43,7 +44,7 @@ class Sections:
                 out.append(self._cycler_item(g, by_id[sid]))
         if getattr(g.a, "coexistence_state", lambda: dict(active=False))()["active"]:
             out.extend(self._coexistence_items(g))
-        if g.a.native_label:
+        if g.a.native_label and g.a.found():         # a game that is not on this PC has no launcher to open
             out.append(self._native_item(g))
         return out
 
@@ -240,12 +241,12 @@ class Sections:
             detail = dict(kicker="@your_files", title=s["label"], lead=s.get("note") or s["hint"],
                           rows=[dict(k="@current", v=s["value"], accent=not s["ok"]), dict(k="@source", v=g.m.get("source", "@own_file"))])
             checking = source_state.get("running") and source_state.get("id") == s["id"]
-            installing = checking and s["id"] == "folder"
+            busy_text = source_busy_text(g.a, s["id"])        # the game's own text, never another game's
             if checking:
-                detail["lead"] = "@t4.installing" if installing else "@iso.checking"
+                detail["lead"] = busy_text
             blocked = state["running"] or checking
             card = "game" if s["id"] == "folder" else "files"
-            out.append(dict(kind="action", id=s["id"], label=s["label"], value=("@t4.installing" if installing else "@iso.checking") if checking else s["value"], missing=not s["ok"], disabled=blocked, verb="" if blocked else ("@choose" if not s["ok"] else "@change"),
+            out.append(dict(kind="action", id=s["id"], label=s["label"], value=busy_text if checking else s["value"], missing=not s["ok"], disabled=blocked, verb="" if blocked else ("@choose" if not s["ok"] else "@change"),
                             hint=detail["lead"] if checking else s["hint"], detail=detail, card=card, ok=bool(s["ok"]),
                             busy=bool(checking), note=s.get("note") or "",
                             run=None if blocked else lambda src=src: self._open_source_picker(src)))

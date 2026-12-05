@@ -83,8 +83,11 @@ class GenericIntegrationTests(unittest.TestCase):
         spec.loader.exec_module(package)
         required = {"openrecomp/game_library.py", "openrecomp/game_updates.py",
                     "openrecomp/nav_library.py", "openrecomp/adapters/base.py",
-                    "openrecomp/data/known_games.json", "docs/ADD_YOUR_GAME.md"}
+                    "openrecomp/data/known_games.json"}
         self.assertEqual(required - package.SOURCE_FILES, set())
+        # 0.1.9: the guide for adding a game is a developer page (repository only, not in the zip)
+        self.assertNotIn("docs/ADD_YOUR_GAME.md", package.SOURCE_FILES)
+        self.assertTrue((ROOT / "docs/ADD_YOUR_GAME.md").is_file())
 
 
 if __name__ == "__main__":

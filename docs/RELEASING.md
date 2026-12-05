@@ -61,14 +61,80 @@ player's launcher does, with the keys built into it: signature, checksums, every
 `release.json`, Setup's payload = the zip's folder, the T4 zip's `T4/` folder through the game installer's own
 unpack. Any failure removes the half-made files.
 
+## Release order
+
+Every step works on the files of the step before; a commit after the candidate repeats everything from the
+candidate on (the zip is not reproducible: the files that were signed and drilled are the files to publish).
+
+1. **Last commit.** The full suite from the checkout root with a development Python (never a packaged
+   `portable\python.exe`): `python -B -m unittest discover -s tests`.
+2. **Candidate.** `make_release.py ... --unsigned --rehearsal --skip-matrix --out <candidate>` with
+   `OPENRECOMP_RELEASE_TESTS=1`; unpack its launcher zip into a new folder and leave that folder untouched until
+   the signed build has run (the packager fingerprints it again).
+3. **Player matrix** on exactly that candidate ([PLAYER_MATRIX.md](PLAYER_MATRIX.md)), always with
+   `--timeout 300` and its own empty `--heavy-lock-dir` and `--scratch` folders outside the checkout.
+4. **Signed build**: the command above with `--matrix-report <matrix run>\report.json` (and `--rehearsal` while
+   the commit has no tag: such output says "do not publish").
+5. **Update drill** on the signed files, offline ("Update drill" below): one run with `--stable`, one with
+   `--interrupt`; both must end with `LAUNCHER UPDATE DRILL PASS` and both registry keys `unchanged`. Then
+   `tools/update_drill.py` (the T5DR coexistence check, a different tool).
+6. **Publishing** (below): pre-release first, latest only after the owner's check.
+
+## Update drill
+
+`tools/launcher_update_drill.py` is what a player on the previous release gets when the new one comes out. It
+needs no network and no `gh`: the previous release's three files and the new signed ones are on this PC.
+
+```
+python -I tools\launcher_update_drill.py --old-dir <previous release files> ^
+    --built <make_release output> --work <new folder> --stable
+python -I tools\launcher_update_drill.py --old-dir <previous release files> ^
+    --built <make_release output> --work <another new folder> --interrupt
+```
+
+* `--old-dir`: `OpenRecomp-vX.Y.Z.zip`, `SHA256SUMS`, `SHA256SUMS.sig` of the release players have now (as
+  published). `--built`: the output folder of `make_release.py` (its `launcher\` is used) or a folder with the new
+  release's three files. Only the launcher; no Tekken 4 part.
+* It unpacks the old zip into `<work>\install`, gives it its own user folders under `<work>\user`, and lets the
+  old launcher's own Python and built-in key find, verify, download, stage and apply the new release from a
+  stand-in GitHub on 127.0.0.1 (`tools/fake_github.py`, the launcher's test hook `OPENRECOMP_RELEASES_TEST`; no
+  test key, so the real signature must hold). The inner part (`tools/launcher_update_drill_inner.py`) runs inside
+  the scratch install's own Python and calls only the launcher's own updater.
+* Checks: both zips match their `SHA256SUMS`; the old launcher says its version, asks only the stand-in and
+  trusts only the built-in key; who is offered the release (with `--stable` every player, without it only Test
+  versions on); signature valid, a changed checksum file or version refused, the offered zip is the built one; the
+  helper exchanges the program, the new launcher confirms a healthy start (`updated`) and still runs 10 s later;
+  settings and the player's other files kept; the installed program is exactly the signed zip's folder; nothing
+  further offered; no `apply.lock` left; no real user folder named in any output; no process left.
+* `--interrupt` first cuts the update off three times: the launcher killed half-way through the download, then
+  half-way through unpacking, then the update helper killed while it waits for the launcher to quit (`apply.lock`
+  taken, nothing exchanged). After each the old version is still there, nothing was exchanged, the launcher
+  starts again and still runs 25 s later, and no lock is left (the restarted launcher releases a dead helper's
+  lock; launchers before v0.1.7 cannot, which the drill lists as a known gap of the old release and then does
+  what [UPDATES.md](UPDATES.md) tells such a player). Then the real update runs with every check above.
+* Safety: it prints every target path first and refuses a work folder that exists and is not empty, anything
+  inside the real LocalAppData, Roaming AppData, Desktop or Downloads folder (as Windows records them: known
+  folders and HKCU's Shell Folders, whatever the environment says; it refuses to run when Windows names none of
+  them), a work folder inside an OpenRecomp install, checkout or update folder or beside an install it
+  did not make, and a folder with Setup's record `OpenRecomp-install.txt` in it or beside it (only then would the
+  updater write Setup's registry keys). It reads `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenRecomp-FGC`
+  and `HKCU\Software\OpenRecomp-FGC\Setup` before and after (read only) and fails when anything differs; it
+  prints only `unchanged` or `changed`. It kills only processes whose program file lies inside the work folder.
+  It never runs Setup and never starts a game. `--plan` prints the targets and refusals and changes nothing.
+* Output: one `PASS` / `FAIL` / `KNOWN` line per check, the two registry lines and
+  `LAUNCHER UPDATE DRILL PASS|FAIL`; `<work>\report.json`, `<work>\inner.log`. Exit 0 = every check passed.
+  It starts launchers (offscreen, sound off): run it where heavy jobs run, one at a time.
+
 ## Publishing
 
-1. Push the launcher commit and its tag, then run the `gh release create ... --draft` lines from
-   `COMMANDS.txt`.
+1. Push the launcher commit and its tag (the branch that holds the commit), then run the
+   `gh release create ... --draft` lines from `COMMANDS.txt` (the launcher release is created as a draft
+   pre-release).
 2. VirusTotal check of `OpenRecomp-FGC-Setup-X.Y.Z.exe` (unsigned program).
-3. Publish the launcher draft as a normal release (not pre-release). Launchers offer only published plain
-   `vX.Y.Z` releases to everyone; a test build is tagged `vX.Y.Z-<test>` and published as a pre-release
-   (players with Test versions on get it).
+3. Publish the draft as a **pre-release** first. Launchers offer a pre-release only to players with Quick access ->
+   Test versions on; the owner tests it. Only after the owner's OK is it marked as the latest release: from then
+   on every launcher is offered it. (A plain `vX.Y.Z` is offered to everyone only while it is the published latest;
+   a test build is tagged `vX.Y.Z-<test>` and stays a pre-release.)
 4. Tekken 4: TheWishin/Tekken4Recomp needs at least one commit on `main` (a README is enough; the T4 source
    travels in the zip, the release notes name its commit). Create the release from `COMMANDS.txt`
    (`--target main`) and publish it. While Tekken 4 is in beta (`SOURCES["t4"].beta`), launchers offer its

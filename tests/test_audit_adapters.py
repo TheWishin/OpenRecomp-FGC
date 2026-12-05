@@ -148,7 +148,8 @@ class LauncherSettingsSafety(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     manifest.save_config(cfg)
                 self.assertEqual(self.path.read_bytes(), content)
-                self.assertEqual(list(Path(self.folder).iterdir()), [self.path])
+                # besides config.json only the launcher's log, which names the file it could not use
+                self.assertEqual([p for p in Path(self.folder).iterdir() if p.name != manifest.LOG_FILE], [self.path])
 
     def test_unreadable_existing_config_is_preserved(self):
         content = b'{"language": "ja", "unrelated": [1, 2]}'
@@ -166,7 +167,8 @@ class LauncherSettingsSafety(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 manifest.save_config(dict(language="de"))
         self.assertEqual(self.path.read_bytes(), content)
-        self.assertEqual(list(Path(self.folder).iterdir()), [self.path])
+        # besides config.json only the launcher's log, which names the file it could not use
+        self.assertEqual([p for p in Path(self.folder).iterdir() if p.name != manifest.LOG_FILE], [self.path])
 
     def test_valid_and_missing_config_round_trip_without_extra_fields(self):
         cfg = dict(language="ja", unrelated=dict(enabled=True, values=[1, 2]))

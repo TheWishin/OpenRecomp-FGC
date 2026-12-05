@@ -27,4 +27,6 @@ dist/
 /.startup-test-*/
 /.module-test-*/
 /.bundle-pipeline-*/
+# tests/test_portable_scan_boundaries.ps1 (a killed run leaves its folder; the fetch script takes only repo paths)
+/.portable-scan-test-*/
 /local-lobby-*/

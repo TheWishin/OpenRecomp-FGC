@@ -214,6 +214,9 @@ def untranslated_literals(source):
         "[a-z0-9_-]+", "invalid game id", "OpenRecomp-FGC-launches", ".lock", "a+b",
         "openrecomp-game-reservation",
         "online_address", "host", "join", "collect_logs", "disconnect", "direct_back", "mode_lobby", "mode_direct",
+        # the direct session page (Play by IP, nav_online_layout): its action id, the English catalog's code and
+        # the literal marker of a deferred text
+        "again", "en", "_literal",
         "vendor", "OPENRECOMP_T4_SERVER", "OPENRECOMP_T5_SERVER", "t5_lobby_server", "t5dr-servers/1", "ca", "[0-9A-Za-z.+-]{1,40}",
         "TEKKEN4_RUNAHEAD", "TEKKEN4_NET_DIAG", "TEKKEN4_NET_HASH_PROFILE",
         "TEKKEN4_NET_COST_PROFILE", "TEKKEN4_NET_COALESCE", "TEKKEN4_NET_STRICT_HELLO",
@@ -432,6 +435,16 @@ def untranslated_literals(source):
         "sha256:[0-9a-f]{64}", "OpenRecomp-build-tools", "application/vnd.github+json", "openrecomp-tools-",
         "checksum", "trust", "publisher", "no checksum", "release URL", "worker failed", "download too large",
     })
+    technical.update({
+        # TAG2 PC already on the PC (adapters/tag2_ready.py, tag2.py): TAG2's record of the built game, the MSVC /
+        # Windows SDK paths TAG2's builder looks for, and the two files TAG2 writes its version into.
+        "current.json", "state.json", "highest_version", "README.txt", "TAG2 PC ", "ProgramFiles(x86)", "ProgramFiles",
+        "C:\\Program Files (x86)", "C:\\Program Files", "MSVC", "VC", "Tools", "Windows Kits", "KitsRoot10",
+        r"SOFTWARE\Microsoft\Windows Kits\Installed Roots", r"10\.0\.\d+\.\d+", "include/vcruntime.h", "include/vector",
+        "lib/x64/msvcrt.lib", "lib/x64/msvcprt.lib", "ucrt/stdio.h", "shared/sdkddkver.h", "ucrt/x64/ucrt.lib",
+        # config.json keys read through manifest.config_int (whole numbers, also as text)
+        "t4_intro_audio_delay_ms",
+    })
     formats = {
         'f"{platform} RECOMP"', 'f"slot{i}"', 'f"{self.game.id}:{self.section()}"', 'f"{letter}:\\\\"',
         'f"v{version}"', 'f"face_{gid:02d}.png"', 'f"hero_{gid:02d}.png"',
@@ -447,7 +460,7 @@ def untranslated_literals(source):
         "tag2", "tag2_skip_intros", "tag2_backend", "tag2_scale", "tag2_vsync", "SkipStartupIntros", "GraphicsBackend",
         "RenderScale", "PresentVSync", "d3d12", "vulkan", "Direct3D 12", "Vulkan", "1x", "2x", "3x", "local", "stop",
         "settings_set", "tag2_status", "tag2_sign_in", "tag2_register", "tag2_play_online", "tag2_progress",
-        "tag2_ranked_cancel", "tag2_ranked", "tag2_other_account", "tag2_core", "tag2_team_%d", "sign_in", "register",
+        "tag2_ranked_cancel", "tag2_ranked", "tag2_other_account", "tag2_team_%d", "sign_in", "register",
         "ranked_cancel", "progress", "account.dat", "launcher-settings.json", "%s / %s", "tag2_fighters.json",
         "OpenRecomp-FGC/", "System32", "WindowsPowerShell", "v1.0", "C:\\Windows", "too large", "bridge", ".new",
         "-Core", "-CoreSha256", "-Root", "-Agent", "-Bridge", "host.ps1", "Tag2Bridge.cs", "closed", "tag2-pc", "Tag2.Launcher.Core.dll", "tag2_bridge",
@@ -928,6 +941,13 @@ class Catalogs(unittest.TestCase):
                 self.assertTrue(untranslated_literals(f'dict(label={value!r})'))
                 self.assertTrue(untranslated_literals(f'self.say({value!r})'))
         self.assertTrue(untranslated_literals('token = "TEKKEN4_PLAYER_MESSAGE"'))
+
+    def test_python_scan_accepts_session_page_tokens_but_checks_their_display_labels(self):
+        for value in ("again", "en", "_literal", "cancel_match", "stop_match", "leave"):
+            with self.subTest(value=value):
+                self.assertEqual(untranslated_literals(f'token = {value!r}'), [])
+                self.assertTrue(untranslated_literals(f'dict(label={value!r})'))
+                self.assertTrue(untranslated_literals(f'self.say({value!r})'))
 
     def test_python_scan_accepts_preflight_protocol_but_keeps_display_checks(self):
         source = ('PREFLIGHT_SCRIPT = "param([string]$Tool)\\n. $Tool"\n'

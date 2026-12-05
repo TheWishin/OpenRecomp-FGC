@@ -73,8 +73,23 @@ class ValidateTest(unittest.TestCase):
         m, warnings = gm.validate(copy.deepcopy(TAG2), builtin=True)
         self.assertEqual(warnings, [])
         self.assertEqual((m["adapter"], m["code_adapter"], m["shelf"]), ("manifest", "tag2", "found"))
-        self.assertEqual(m["updates"]["verification"], {"method": "github-sha256"})
+        self.assertNotIn("updates", m)          # 0.1.9: OpenRecomp asks nobody about TAG2's releases
         self.assertEqual(set(TAG2["online"]["note"]), set(gm.LANGS))
+
+    def test_an_incomplete_updates_block_is_still_refused(self):
+        # tag2.json lost its updates block; the validator must still want a complete one from anybody else's file
+        full = dict(repository="example/your-game", repository_id="123456789", asset="Game-{version}.zip",
+                    verification={"method": "unsigned"})
+        gm.validate(minimal(updates=copy.deepcopy(full)))
+        gm.validate(minimal(updates=copy.deepcopy(full)), builtin=True)
+        for missing in ("repository", "repository_id", "asset", "verification"):
+            for builtin in (False, True):
+                broken = {k: v for k, v in copy.deepcopy(full).items() if k != missing}
+                with self.subTest(missing=missing, builtin=builtin), self.assertRaises(gm.ManifestError) as cm:
+                    gm.validate(minimal(updates=broken), builtin=builtin)
+                self.assertTrue(str(cm.exception).startswith("updates"), str(cm.exception))
+        with self.assertRaises(gm.ManifestError):
+            gm.validate(minimal(updates={}))
 
     def test_a_players_file_may_not_name_launcher_code(self):
         with self.assertRaisesRegex(gm.ManifestError, "code_adapter"):

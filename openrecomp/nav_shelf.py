@@ -5,6 +5,24 @@ from . import manifest as mf
 from . import i18n, nav_playtime
 from .nav_common import GAP, SCREEN_W, SECTION_TITLES, SPINE_GAME, SPINE_SLOT, WIDE, badge, uri
 
+BUSY_TEXT = "@progress.installing"
+
+
+def source_busy_text(adapter, sid):
+    """What a game's pages say while its chosen file or folder is added or checked: the game's own text
+    (adapters/base.py adding_text / checking_text), never another game's."""
+    if sid == "folder":
+        text = getattr(adapter, "adding_text", "")
+    else:
+        text = getattr(adapter, "checking_text", "")
+    return text if isinstance(text, str) and text else BUSY_TEXT
+
+
+def missing_hint(adapter):
+    """The game's own line for a tile or Build page whose game is not on this PC ("" = the launcher's own)."""
+    hint = getattr(adapter, "missing_hint", "")
+    return hint if isinstance(hint, str) else ""
+
 
 class Shelf:
     def tile_ids(self):
@@ -131,10 +149,10 @@ class Shelf:
             elif a == "confirm":
                 self._select_game(g)
                 if g.a.source_state().get("running"):
-                    self.say("@t4.installing" if g.a.source_state().get("id") == "folder" else "@iso.checking")
+                    self.say(source_busy_text(g.a, g.a.source_state().get("id")))
                     return
                 source = self._folder_source(g)
-                if self._setup_supported(g) and not g.a.found():
+                if not g.a.found() and self._setup_supported(g):
                     # Not found: the Build section offers "Install" (download) and "Choose folder" (have it already)
                     self.screen = "hub"
                     self.sec[g.id] = "build"
@@ -192,7 +210,7 @@ class Shelf:
                 if missing and g.m.get("adapter") == "t4" and self._folder_source(g):
                     t["empty"] = "@t4.onboarding_source"
                 if missing and g.a.source_state().get("running"):
-                    t["bar"] = "@t4.installing"
+                    t["bar"] = source_busy_text(g.a, g.a.source_state().get("id"))
                 if missing and self._setup_supported(g) and not g.a.source_state().get("running"):
                     t["bar"] = "@setup.tile_bar"
                 if self.setup_update_needed(g):
@@ -210,9 +228,11 @@ class Shelf:
             v["hint"] = "@onboarding.hint" if missing and self._folder_source(g) and not any(game.a.found() for game in self.games) else g.a.status()["detail"]
             if missing and g.m.get("adapter") == "t4" and self._folder_source(g):
                 v["hint"] = "@t4.onboarding_hint"
+            if missing and missing_hint(g.a):
+                v["hint"] = missing_hint(g.a)          # the game says itself what is missing (TAG2: not found)
             source = g.a.source_state()
             if missing and source.get("running"):
-                v["hint"] = "@t4.installing"
+                v["hint"] = source_busy_text(g.a, source.get("id"))
             elif missing and source.get("result") and source["result"] != "reload":
                 v["hint"] = source["result"]
             setup_missing = missing and self._setup_supported(g)

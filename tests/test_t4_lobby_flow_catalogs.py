@@ -39,6 +39,9 @@ class T4LobbyFlowCatalogs(unittest.TestCase):
                 with self.subTest(language=language, key=key):
                     self.assertIn(title, catalog[key])
                     self.assertEqual(re.findall(r"\{[^{}]*\}", catalog[key]), [])
+            with self.subTest(language=language, key="t4.lobby_no_server names the card's link"):
+                # the status line of the Online card: the Direct connection link is at the bottom of that card
+                self.assertIn(catalog["t4.direct_advanced"], catalog["t4.lobby_no_server"])
 
 
 if __name__ == "__main__":

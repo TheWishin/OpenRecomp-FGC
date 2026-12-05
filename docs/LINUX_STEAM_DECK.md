@@ -17,9 +17,9 @@ Each game has its own page too:
 1. Use the **zip**, not Setup.exe: extract it into your Linux home, for example `~/Games/OpenRecomp`. (Setup.exe
    installs into the Proton prefix, deep inside `steamapps/compatdata`, where Steam has no shortcut to it.) On a
    Steam Deck do this in Desktop Mode.
-2. Steam -> **Games -> Add a Non-Steam Game to My Library** -> Browse -> `OpenRecomp.exe` in the extracted folder.
-   (A test bundle has no OpenRecomp.exe: pick `OpenRecomp-FGC/portable/pythonw.exe` and set the launch options to
-   `%command% -B -m openrecomp`, with "Start in" = the `OpenRecomp-FGC` folder.)
+2. Steam -> **Games -> Add a Non-Steam Game to My Library** -> Browse -> `OpenRecomp-FGC/portable/pythonw.exe` in
+   the extracted folder; set the launch options to `%command% -B -m openrecomp`, with "Start in" = the
+   `OpenRecomp-FGC` folder (a test bundle the same way).
 3. Right-click it -> **Properties -> Compatibility** -> force **Proton Experimental** (or GE-Proton,
    proton-cachyos).
 4. Start it. Install T5DR from the launcher as on Windows; its game folder goes next to the launcher.
@@ -60,7 +60,7 @@ falls back to Noto Sans CJK / Source Han Sans, which most Linux systems (and Ste
 | # | Step | Expected |
 |---|---|---|
 | 0 | Note: Linux / SteamOS version, Proton build, GPU | |
-| 1 | Start OpenRecomp.exe through Steam | the hub with the T5DR and T4 tiles, readable text |
+| 1 | Start OpenRecomp-FGC through Steam | the hub with the T5DR and T4 tiles, readable text |
 | 2 | Pad / Deck controls in the hub | the selection moves |
 | 3 | Settings -> each language (Japanese, Korean too) | text readable, no boxes |
 | 4 | Install T5DR from the hub, then Build | as T5DR's own checklist |

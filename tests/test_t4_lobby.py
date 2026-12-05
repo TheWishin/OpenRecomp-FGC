@@ -481,12 +481,15 @@ class T4LobbyRows(unittest.TestCase):
             items = self.nav.items()
         self.nav.act("confirm", device="xbox")
 
-    def test_login_screen_offers_guest_account_without_direct_ip(self):
+    def test_login_screen_offers_guest_account_and_a_way_to_direct_ip(self):
         ids = self.ids()
         for iid in ("online_name", "online_password", "online_server", "login_guest", "login_account"):
             self.assertIn(iid, ids)
         self.assertNotIn("host", ids)
-        self.assertNotIn("mode_direct", ids)
+        # 0.1.9: Direct connection is a footer row of the card (and still under Settings > Advanced)
+        self.assertIn("mode_direct", ids)
+        footer = [row["label"] for row in self.nav.view()["online"]["footer"]]
+        self.assertIn("Direct connection (LAN / no server)", footer)
 
     def test_lobby_shows_players_chat_and_quick_match_but_no_rooms(self):
         self.press("login_guest")

@@ -26,7 +26,6 @@ ROOT = Path(__file__).resolve().parents[1]
 MAX_FILE_SIZE = 32 * 1024 * 1024
 LAUNCHER_FOLDER = "OpenRecomp-FGC"
 T4_FOLDER = "T4"
-T5DR_FOLDER = "T5DR-Online-1.2.0"
 ARCHIVE_PREFIX = "openrecomp-fgc-test-"
 # Short on purpose: the German guide never asks for a runtime or a download.
 STARTER = "Start OpenRecomp-FGC.cmd"
@@ -386,9 +385,11 @@ def bundle_note(lines):
     lines = [str(line).strip() for line in lines if str(line).strip()]
     if len(lines) > 20 or any(len(line) > 200 for line in lines):
         raise ValueError("Bundle note lines are too long")
-    head = ["OpenRecomp-FGC test bundle",
-            "Tekken 4: " + T4_FOLDER + " folder (source, built in the launcher)",
-            "Tekken 5 DR: your own " + T5DR_FOLDER + " folder next to it (not included)"]
+    # 0.1.9: BUNDLE.txt ships in the public T4 zip, so no test wording and no T5DR version (players install T5DR
+    # in the launcher).
+    head = ["OpenRecomp-FGC + Tekken 4 (build notes)",
+            "Tekken 4: the " + T4_FOLDER + " folder",
+            "Tekken 5 DR: install it in the launcher (Tekken 5 > Install)"]
     return ("\n".join(head + lines) + "\n").encode("utf-8")
 
 
@@ -463,11 +464,13 @@ def bundle_entries(root, t4_root, runtime_root=None, runtime_cache=None, note=()
 
 
 def _launcher_part(root, selected, note, release, start, starter=False):
-    """starter: the one file to start at the top (the T4 bundle zip only: a launcher 0.1.2/0.1.3 updater refuses any
-    top-level file it does not know in the LAUNCHER zip, so that one never gets it)."""
+    """starter: the T4 bundle zip (both games). Only it gets the one file to start at the top (a launcher 0.1.2/0.1.3
+    updater refuses any top-level file it does not know in the LAUNCHER zip) and, since 0.1.9, BUNDLE.txt (the build
+    notes: commits, T4 tag). The launcher zip and Setup carry the two start texts beside OpenRecomp-FGC/ only."""
     here, hier = start if start else (START_HERE, START_HIER)
-    entries = [("START_HERE.txt", here), ("START_HIER.txt", hier), ("BUNDLE.txt", bundle_note(note))]
+    entries = [("START_HERE.txt", here), ("START_HIER.txt", hier)]
     if starter:
+        entries.append(("BUNDLE.txt", bundle_note(note)))
         entries.append((STARTER, STARTER_TEXT))
     for name, path in sorted(selected.items()):
         no_links(path)

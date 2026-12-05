@@ -565,5 +565,44 @@ class HeavySlots(MatrixFixture):
         self.assertEqual(len(list(folder.iterdir())), 3)
 
 
+class CommandLineDefaults(MatrixFixture):
+    """0.1.9: no default folder of another project; 300 s per case."""
+
+    def test_scratch_and_heavy_lock_dir_are_required(self):
+        base = ["--launcher", str(self.launcher)]
+        # If parsing ever let a call through, it must stop at once: no run folder, no lock, no case.
+        stop_here = mock.Mock(side_effect=matrix.MatrixError("test: parsing let the call through"))
+        for argv in (base, base + ["--scratch", str(self.temp / "runs")],
+                     base + ["--heavy-lock-dir", str(self.temp / "locks")]):
+            with self.subTest(argv=argv), mock.patch("sys.stderr"), \
+                    mock.patch.object(matrix, "package_root", stop_here), \
+                    mock.patch.object(matrix, "cases", lambda: []), self.assertRaises(SystemExit) as stop:
+                matrix.main(argv)
+            self.assertEqual(stop.exception.code, 2)
+        stop_here.assert_not_called()
+        self.assertFalse((self.temp / "runs").exists())
+
+    def test_the_given_folders_and_a_300_second_timeout_are_used(self):
+        outside = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="matrix-scratch-")))
+        scratch, locks = outside / "runs", outside / "locks"     # runs must stay outside the checkout
+        locks.mkdir()
+        seen = []
+
+        def run_case(launcher, run_root, case, inputs, full=False, timeout=None):
+            seen.append((run_root, timeout, sorted(p.name for p in locks.iterdir())))
+            return dict(id=case["id"], status="PASS", reason="fake", evidence={})
+
+        with mock.patch.object(matrix, "cases", lambda: [dict(id="fresh-t5dr")]), \
+                mock.patch.object(matrix, "run_case", run_case), mock.patch("sys.stdout"):
+            matrix.main(["--launcher", str(self.launcher), "--scratch", str(scratch),
+                         "--heavy-lock-dir", str(locks)])
+        self.assertEqual(len(seen), 1)
+        run_root, timeout, held = seen[0]
+        self.assertEqual(timeout, 300)
+        self.assertEqual(run_root.parent, scratch.resolve())
+        self.assertEqual(held, ["HEAVY.lock"])
+        self.assertEqual(list(locks.iterdir()), [])
+
+
 if __name__ == "__main__":
     unittest.main()

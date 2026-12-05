@@ -16,6 +16,7 @@ import os
 import shutil
 import subprocess
 import threading
+import time
 
 from .. import __version__
 from ..manifest import user_dir
@@ -83,6 +84,9 @@ class Call:
 
 
 class Core:
+    CLOSE_WAIT = 5                      # seconds close() waits for the host to quit, again after ending it
+    READER_WAIT = 1.0                   # seconds, shared by both readers, once the host has ended
+
     def __init__(self, root, trusted=None, popen=None, cache=None, on_event=None):
         self.root = root
         self.trusted = TRUSTED_CORES if trusted is None else trusted
@@ -96,6 +100,7 @@ class Core:
         self.ready = threading.Event()
         self.failure = ""
         self.stderr = ""
+        self.readers = []               # the two threads reading the running host's stdout and stderr
 
     # ---------------------------------------------------------------- can it be used
     def core_path(self):
@@ -155,14 +160,20 @@ class Core:
             self.stderr = ""
             self.proc = self.popen(command, cwd=self.root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, creationflags=NO_WINDOW)
-            threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
-            threading.Thread(target=self._read_errors, args=(self.proc,), daemon=True).start()
+            self.readers = [threading.Thread(target=self._read, args=(self.proc,), daemon=True),
+                            threading.Thread(target=self._read_errors, args=(self.proc,), daemon=True)]
+            for reader in self.readers:
+                reader.start()
 
     def _read_errors(self, proc):
-        for raw in proc.stderr:
-            if len(self.stderr) < 2000:
-                self.stderr += raw.decode("utf-8", "replace")
-        proc.stderr.close()
+        try:
+            for raw in proc.stderr:
+                if len(self.stderr) < 2000:
+                    self.stderr += raw.decode("utf-8", "replace")
+        except (OSError, ValueError):
+            pass                                        # the pipe was closed under us: the host is gone
+        finally:
+            _close(proc.stderr)
 
     def _read(self, proc):
         try:
@@ -175,13 +186,12 @@ class Core:
                     continue
                 if isinstance(message, dict):
                     self._handle(message)
+        except (OSError, ValueError):
+            pass                                        # the pipe was closed under us: the host is gone
         finally:
             proc.wait()
             for pipe in (proc.stdout, proc.stdin):
-                try:
-                    pipe.close()
-                except OSError:
-                    pass
+                _close(pipe)
             with self.lock:
                 pending, self.calls = list(self.calls.values()), {}
             if not self.ready.is_set():
@@ -243,20 +253,51 @@ class Core:
         return self.request(op, **fields).wait(timeout)
 
     def close(self):
+        """End the host and let go of everything it held, on every path: ask it to quit and close its stdin, wait
+        (or end it and wait again), join both readers for at most READER_WAIT together, close stdout and stderr. A
+        reader still alive after that is held by a program the host started that inherited its pipes (TAG2 itself):
+        it is left as a daemon thread with its pipe, so quitting the launcher never waits for the game."""
         with self.lock:
             proc, self.proc = self.proc, None
-        if proc is None or proc.poll() is not None:
+            readers, self.readers = self.readers, []
+        if proc is None:
             return
         try:
-            proc.stdin.write(b'{"op": "quit"}\n')
-            proc.stdin.flush()
-            proc.stdin.close()
-            proc.wait(5)
-        except (OSError, ValueError, subprocess.TimeoutExpired):
+            if proc.poll() is None:
+                try:
+                    proc.stdin.write(b'{"op": "quit"}\n')
+                    proc.stdin.flush()
+                except (OSError, ValueError):
+                    pass                                # it is going already: closing stdin is enough
+            _close(proc.stdin)
             try:
-                proc.kill()
-            except OSError:
-                pass
+                proc.wait(self.CLOSE_WAIT)
+            except subprocess.TimeoutExpired:
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+                try:
+                    proc.wait(self.CLOSE_WAIT)
+                except subprocess.TimeoutExpired:
+                    pass
+        finally:
+            current = threading.current_thread()
+            deadline = time.monotonic() + self.READER_WAIT
+            for reader in readers:
+                if reader is not current and reader.ident is not None:
+                    reader.join(max(0.0, deadline - time.monotonic()))
+            for pipe, reader in ((proc.stdout, readers[:1]), (proc.stderr, readers[1:2])):
+                if not any(r.is_alive() for r in reader):     # never under a reader that still reads it
+                    _close(pipe)
+
+
+def _close(pipe):
+    try:
+        if pipe is not None:
+            pipe.close()
+    except (OSError, ValueError):
+        pass
 
 
 def clear_cache(cache=None):

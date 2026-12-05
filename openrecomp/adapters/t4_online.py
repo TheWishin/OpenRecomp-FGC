@@ -179,6 +179,18 @@ def t4_elf_sha1(path):
     return _file_hash(path, hashlib.sha1)
 
 
+def _t4_set_allows_question(info):
+    """No active set, or an active casual set whose next game can end it (a player one win short)."""
+    if not info or info.get("state") != "active":
+        return True
+    if info.get("rated"):
+        return False
+    need = info.get("wins_needed") if type(info.get("wins_needed")) is int else info.get("first_to")
+    wins = info.get("wins")
+    return (type(need) is int and isinstance(wins, list) and len(wins) == 2
+            and all(type(w) is int for w in wins) and max(wins) + 1 >= need)
+
+
 class DirectCheckError(RuntimeError):
     def __init__(self, message, checks=None, run_dir=None):
         super().__init__(message)
@@ -1035,6 +1047,9 @@ class T4Online(T4Direct, Online):
             self._t4_ingame_drop()
             return True
         ing.update(index=index, voted=None, hold=None, server=False)
+        if _is_set(event.get("set")):
+            # a casual set's next game: its score and game number for the rows
+            self._online_set = T5Match._online_set_view(self, event["set"], getattr(self, "_t4_slot", 0))
         ticket = copy.copy(ing["ticket"])
         ticket.match_id = mid
         self._online_ticket = ticket
@@ -1100,7 +1115,10 @@ class T4Online(T4Direct, Online):
         # server that has it. The two games still check each other: against an older game nothing changes.
         self._t4_ingame = None
         client, info = getattr(self, "_online_client", None), getattr(self, "_online_set", {})
-        if (self._t4_result_path and not ticket.ranked and not (info and info.get("state") == "active")
+        # A casual set (challenge, first to N) gets the question only in a game that can decide it: before that the
+        # lobby's set countdown starts the next game and sends no rematch offer, so a question there would lead
+        # nowhere. A rated set never gets it.
+        if (self._t4_result_path and not ticket.ranked and _t4_set_allows_question(info)
                 and self._t4_ingame_offered() and callable(getattr(client, "ingame_rematch_ok", None))
                 and client.ingame_rematch_ok()):
             t4_rematch.clear(self._t4_result_path)
@@ -1585,7 +1603,10 @@ class T4Online(T4Direct, Online):
                 self._online_rematch_pending = False
                 self._online_message = self._online_error(error)
             return True
-        if action.startswith("feature_challenges:"):
+        if action.startswith("feature_"):
+            # Every lobby feature's reply goes to its module, as in T5DR (tournaments, profiles, rooms, accounts,
+            # challenges, moderation, private chat). Passing only the challenges on dropped the others: a sent
+            # private message never reached the sender's own thread and its text stayed in the input box.
             return super()._online_completion(action, value, error)
         if action.startswith("login_") and not error:
             self._online_rating = value["me"].get("rating")

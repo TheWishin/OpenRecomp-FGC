@@ -20,8 +20,9 @@ class BetaPackagingTests(unittest.TestCase):
         selected = package.source_files(ROOT)
         for name in ("openrecomp/adapters/launch_guard.py", "openrecomp/adapters/t5_match.py",
                      "openrecomp/adapters/t4_support.py", "openrecomp/t4_report.py",
-                     "README.md", "docs/T4_FIRST_RUN.md", "docs/T4_ONLINE.md"):
+                     "README.md", "docs/T4_ONLINE.md"):
             self.assertIn(name, selected)
+        self.assertNotIn("docs/T4_FIRST_RUN.md", selected)  # 0.1.9: a developer page, repository only
         self.assertEqual(set(selected), package.SOURCE_FILES)
 
     def test_scan_only_checks_this_tree_without_release_inputs_or_assembly(self):

@@ -35,6 +35,7 @@ import array
 import io
 import math
 import os
+import re
 import threading
 import time
 import wave
@@ -146,8 +147,15 @@ def gain(volume):
 
 
 def clean_volume(value):
-    """A saved volume -> one of VOLUMES (the nearest), DEFAULT_VOLUME for anything that is not a number."""
+    """A saved volume -> one of VOLUMES (the nearest), DEFAULT_VOLUME for anything that is not a number. A whole
+    number typed into config.json as text ("80") counts too."""
+    if isinstance(value, str) and re.fullmatch(r"\s*[0-9]{1,9}\s*", value):
+        value = int(value)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
+        if value is not None:
+            from .manifest import _log_once
+            _log_once(("value", "ui_sound_volume", repr(value)),
+                      f"config.json: ui_sound_volume = {repr(value)[:40]} ignored (a number 0..100 is needed)")
         return DEFAULT_VOLUME
     return min(VOLUMES, key=lambda v: abs(v - value))
 

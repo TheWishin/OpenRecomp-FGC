@@ -20,7 +20,7 @@ free space (download + unpacked files + room for the build) and that it can writ
 The download is checked like T5DR's own updater does: only this project's GitHub addresses, `SHA256SUMS` must name
 the zip and agree with GitHub's digest, and the release signature must be valid: T5DR's own release key
 (Ed25519; an installed T5DR's own key list counts too) for T5DR, the T4 release key built into the launcher for
-Tekken 4 ([RELEASE_KEYS.md](RELEASE_KEYS.md); an unsigned T4 release is refused). Every path in the zip is checked before it is written; the
+Tekken 4 ([RELEASE_KEYS.md](https://github.com/TheWishin/OpenRecomp-FGC/blob/main/docs/RELEASE_KEYS.md); an unsigned T4 release is refused). Every path in the zip is checked before it is written; the
 files are unpacked into a staging folder beside the target and moved in at the end, so a failed or cancelled
 install leaves nothing behind. Afterwards the launcher attaches the new install and opens its Build section:
 choose your own package/license (T5DR) or disc image (T4) and build.
@@ -91,7 +91,7 @@ address on this PC): `OPENRECOMP_RELEASES_TEST=http://127.0.0.1:<port>` serves t
 `OPENRECOMP_RELEASES_TEST_KEY=<64 hex>` adds a test signing key. `OPENRECOMP_NO_GAME_CHECKS=1` turns the automatic
 check off (the launcher's own check too).
 
-T4's release is made by `tools/make_release.py` ([RELEASING.md](RELEASING.md)): `OpenRecomp-Tekken4-<tag>.zip` (the
+T4's release is made by `tools/make_release.py` ([RELEASING.md](https://github.com/TheWishin/OpenRecomp-FGC/blob/main/docs/RELEASING.md)): `OpenRecomp-Tekken4-<tag>.zip` (the
 both-games bundle: the launcher + `T4/`), `SHA256SUMS` and `SHA256SUMS.sig` (T4 key). The launcher also takes another
 single `OpenRecomp*/Tekken4*/T4*.zip` with `SHA256SUMS` or `<zip>.sha256`, but always needs the T4 signature. It uses
 only the `T4` folder, which must be a complete T4 source tree. A T4 folder that Setup or an older test bundle put

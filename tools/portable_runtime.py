@@ -2,8 +2,13 @@
 
 The source scanners stay strict. Only byte-identical members of these three
 immutable archives (and the explicit path configuration below) are runtime data.
+The lock's "omit" list names archive members a player never needs (Qt's developer
+programs, headers, stubs, Qt's own translations): they stay in the prepared runtime
+folder (the read-only input) and are left out of every catalog, zip and fingerprint.
+Required, generated, downloaded and license files can never be omitted.
 """
 import argparse
+import fnmatch
 import hashlib
 import io
 import json
@@ -20,6 +25,9 @@ DEFAULT_CACHE = ROOT / "dist" / "portable-cache"
 MAX_ARCHIVE_SIZE = 128 * 1024 * 1024
 MAX_MEMBER_SIZE = 128 * 1024 * 1024
 MAX_RUNTIME_SIZE = 512 * 1024 * 1024
+REQUIRED = frozenset({"python.exe", "pythonw.exe", "python312.dll", "python312.zip", "python312._pth",
+                      "LICENSE.txt", "Lib/site-packages/PySide6/__init__.py",
+                      "Lib/site-packages/shiboken6/__init__.py"})
 
 
 def safe_name(name):
@@ -58,6 +66,69 @@ def load_lock():
     if lock.get("schema") != 1 or not lock.get("archives"):
         raise ValueError("Unsupported portable runtime lock")
     return lock
+
+
+def omit_patterns(lock=None):
+    """The lock's omit list. A pattern ending in "/" drops a whole folder; any other pattern is a
+    case-sensitive fnmatch over the whole runtime path ("*" also crosses "/")."""
+    lock = load_lock() if lock is None else lock
+    patterns = lock.get("omit", [])
+    if not isinstance(patterns, list):
+        raise ValueError("Portable runtime omit list must be a list")
+    seen = set()
+    for pattern in patterns:
+        if (not isinstance(pattern, str) or not pattern.strip("*/?") or pattern != pattern.strip()
+                or "\\" in pattern or ":" in pattern or pattern.startswith("/")
+                or any(ord(char) < 32 for char in pattern)
+                or any(part in {".", ".."} for part in pattern.rstrip("/").split("/"))
+                or pattern in seen):
+            raise ValueError("Invalid portable runtime omit pattern: " + repr(pattern))
+        seen.add(pattern)
+    return tuple(patterns)
+
+
+def is_omitted(name, patterns):
+    for pattern in patterns:
+        if pattern.endswith("/") and name.startswith(pattern):
+            return True
+        if not pattern.endswith("/") and fnmatch.fnmatchcase(name, pattern):
+            return True
+    return False
+
+
+def protected_entry(name, lock):
+    """Files an omit pattern may never drop: what Python needs to start, what the lock generates or
+    downloads (the corresponding source), and every licence or package-metadata file."""
+    parts = name.split("/")
+    if name in REQUIRED or name in lock.get("files", {}):
+        return True
+    for resource in lock.get("downloads", []):
+        if name == resource.get("target") or (resource.get("licenses_prefix")
+                                              and name.startswith(resource["licenses_prefix"].rstrip("/") + "/")):
+            return True
+    return (any(part.casefold() in {"licenses", "license"} or part.endswith(".dist-info") for part in parts[:-1])
+            or parts[-1].upper().startswith(("LICENSE", "COPYING", "NOTICE")))
+
+
+def apply_omit(entries, lock):
+    """entries: {name: data}. Returns a new dict without the omitted names; refuses a pattern that would
+    drop a protected file and a pattern that matches nothing (a typo must not pass silently)."""
+    patterns = omit_patterns(lock)
+    if not patterns:
+        return dict(entries)
+    kept, used = {}, set()
+    for name, data in entries.items():
+        hits = [pattern for pattern in patterns if is_omitted(name, (pattern,))]
+        if not hits:
+            kept[name] = data
+            continue
+        if protected_entry(name, lock):
+            raise ValueError("Required, pinned or license runtime file cannot be omitted: " + name)
+        used.update(hits)
+    unused = [pattern for pattern in patterns if pattern not in used]
+    if unused:
+        raise ValueError("Portable runtime omit pattern matches no file: " + unused[0])
+    return kept
 
 
 def expected_entries(cache_root=None):
@@ -163,13 +234,11 @@ def expected_entries(cache_root=None):
             raise ValueError("Case-colliding generated runtime path")
         entries[name] = content
         remember_name(name, spellings)
-    required = {"python.exe", "pythonw.exe", "python312.dll", "python312.zip", "python312._pth",
-                "LICENSE.txt", "Lib/site-packages/PySide6/__init__.py",
-                "Lib/site-packages/shiboken6/__init__.py"}
-    if not required <= entries.keys():
+    if not REQUIRED <= entries.keys():
         raise ValueError("Pinned runtime is incomplete")
     if sum(len(data) for data in entries.values()) > MAX_RUNTIME_SIZE:
         raise ValueError("Oversized portable runtime")
+    entries = apply_omit(entries, lock)
     return sorted(entries.items())
 
 
@@ -197,15 +266,20 @@ def runtime_entries(runtime_root, cache_root=None):
         raise ValueError("Portable runtime directory is missing")
     cache = Path(cache_root) if cache_root is not None else root.parent / "portable-cache"
     reference = expected_entries(cache)
+    patterns = omit_patterns()
     entries = []
     for current, directories, files in os.walk(root, followlinks=False):
         for name in directories + files:
             no_links(Path(current) / name)
         for name in files:
             path = Path(current) / name
+            relative = path.relative_to(root).as_posix()
+            if is_omitted(relative, patterns):
+                # Stays in the prepared runtime folder; never read, never shipped.
+                continue
             if not path.is_file() or path.stat().st_size > MAX_MEMBER_SIZE:
                 raise ValueError("Invalid or oversized portable runtime input")
-            entries.append((path.relative_to(root).as_posix(), path.read_bytes()))
+            entries.append((relative, path.read_bytes()))
     return validate_entries(entries, expected=reference)
 
 

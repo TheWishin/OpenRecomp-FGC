@@ -1,7 +1,7 @@
-# T4 Online: shared lobby flow and advanced direct IP / VPN
+# T4 Online: shared lobby flow and direct IP / VPN
 
 T4 Online opens the same login and lobby screens as T5DR (ranked on a T4 server that opens it,
-see "Ranked" below):
+see "Ranked" below), and a direct connection by IP address that needs no server at all:
 
 - **Normal Online entry:** guest or account login through a T4 lobby server, the player
   list, rooms, chat, quick match and ranked when enabled. Challenge a player; an incoming
@@ -9,9 +9,11 @@ see "Ranked" below):
   card leads to launch; supported games report results automatically, followed by rematch,
   next set game or return to the lobby. The server pairs compatible T4 builds and negotiates
   NAT punching with relay fallback.
-- **Settings > Advanced > Direct connection (LAN / no server):** optional direct IP / VPN
-  Host and Join by address, as described below. This is a temporary selection for the current
-  launcher session. Old saved mode choices are ignored on the next start.
+- **Direct connection (LAN / no server):** Host and Join by IP address (LAN, VPN or a forwarded
+  port), as described below. It is a link at the bottom of the Online login card, next to Lobby
+  address; the same entry is still under Settings > Advanced. It also works when the lobby server
+  cannot be reached. It is a temporary selection for the current launcher session: the next start opens
+  the lobby login again. Old saved mode choices are ignored.
 
 Both players need compatible locally built T4 runtimes and their own supported
 USA SLUS-20328 ISO. T5DR Online uses its installed lobby client; the old T5DR Online
@@ -39,8 +41,9 @@ shares T5DR Online's accounts) and the default. The launcher uses the first of:
    **T4 Online** once it is filled in.
 
 Without any of these, Online still opens the login screen, which says that no server
-is set up and lets the player type the address under Lobby address. The advanced direct
-connection screen is never selected by a missing server or an old saved mode preference.
+is set up and lets the player type the address under Lobby address, or choose **Direct
+connection (LAN / no server)** at the bottom of the card. The direct connection screen opens only
+when the player chooses it; a missing server or an old saved mode preference never selects it.
 Search and chat are always explicit actions. Opening the page connects nowhere, except that a login this
 launcher saved itself (account, `online-t4.json`) logs in by itself once per launcher start when the page is
 first shown; a shared T5DR login is used only when chosen. See "Staying logged in" in T5DR_ONLINE.md.
@@ -104,7 +107,8 @@ the launcher picks; nothing needs forwarding.
    report **I won**, **I lost** or **No result** after the game; the lobby's verdict appears,
    then request **Rematch** or **Back to lobby**. A server-managed next set game starts
    after its countdown; **Leave set** returns to the lobby subject to ranked forfeits.
-   The optional direct IP route is only under Settings > Advanced.
+   Without a lobby, **Direct connection (LAN / no server)** at the bottom of the login card
+   (or under Settings > Advanced) plays by IP address: see "Controller walk (direct connection)".
 
 ### What T4 Online has (t4-parity)
 
@@ -120,12 +124,13 @@ a casual match the game asks "Rematch?" itself (Cross = yes, Circle = no, 7.5 s)
 in the running game, no new game start; the launcher only sends each player's vote (`rematch` with `keep`) and names
 the new lobby match for the game (`<result>-next.json`). No or no answer: the games close and the result card is
 back. It is on unless `T4_INGAME_REMATCH=0` is set for the launcher; it appears only when the lobby server offers it
-(the Tekken 4 lobby does not yet) and both players have Tekken 4 0.1.5-beta (the T4 game's own switch
-`TEKKEN4_INGAME_REMATCH` is off by default; the launcher sets it to 1 only when everything below holds). It
-needs: a game that has it (the launcher looks for the switch's name in the game's program file), a server that
-offers it (`ingame_rematch_v1`, `T5L_INGAME_REMATCH`), the opponent's launcher and game having it too, and a casual
-match outside a running set. In every other case, and whenever something does not answer in time, the game is
-closed after the match and Rematch / Back to lobby work as before.
+and both players have Tekken 4 0.1.5-beta or newer (the T4 game's own switch `TEKKEN4_INGAME_REMATCH` is off by
+default; the launcher sets it to 1 only when everything below holds). It needs: a game that has it (the launcher
+looks for the switch's name in the game's program file), a server that offers it (`ingame_rematch_v1`,
+`T5L_INGAME_REMATCH`), the opponent's launcher and game having it too, and a casual match: a single match or a game
+of a casual set (a challenge, first to N; a yes continues the set in the running game). Ranked and every other rated
+set never ask. The direct connection does not turn it on. In every other case, and whenever something does not answer in
+time, the game is closed after the match and Rematch / Back to lobby work as before.
 
 Not yet, because the T4 game needs them first: spectating and replays, training rooms and the health
 handicap, automatic skips, choosing the stage in the lobby (pick it on
@@ -164,7 +169,7 @@ rank and badge (P1 = the host).
 In the game the players' names replace the fighter names at character select and under the life
 bars, each with its rank badge left of the name on their side (guests: name only; Settings: **Name plates in the
 game**, on by default -- off shows the game's fighter names; nothing changes in the match).
-The game uses the drawn badges. See [T4 ranked assets](T4_RANKED.md) for regeneration and the
+The game uses the drawn badges. See [T4 ranked assets](https://github.com/TheWishin/OpenRecomp-FGC/blob/main/docs/T4_RANKED.md) for regeneration and the
 coordinator's game-header handoff.
 
 ### End-to-end check on one PC
@@ -178,14 +183,15 @@ Its docstring names the three one-PC allowances it needs. `--accounts --t5dr-lob
 accounts (TLS, pinned): both players are registered in T5DR first, Alice logs into T4
 with her T5DR name and password, Bob with one press on **Use your T5DR login**.
 
-## Internet vorbereiten: auf beiden PCs (advanced direct IP / VPN)
+## Internet vorbereiten: auf beiden PCs (direct IP / VPN)
 
-Die folgenden Schritte gelten nur fuer Einstellungen > Erweitert > **Direktverbindung
-(LAN / ohne Server)**. Die normale Online-Seite verwendet die Lobby mit NAT-Punching und Relay.
+Die folgenden Schritte gelten nur fuer **Direktverbindung (LAN / ohne Server)**: der Link unten
+auf der Online-Anmeldekarte oder Einstellungen > Erweitert. Die normale Online-Seite verwendet
+die Lobby mit NAT-Punching und Relay.
 
-Fuer das Quelltext-Testbundle zuerst den [Startweg](T4_FIRST_RUN.md) abschliessen:
+Fuer das Quelltext-Testbundle zuerst den [Startweg](https://github.com/TheWishin/OpenRecomp-FGC/blob/main/docs/T4_FIRST_RUN.md) abschliessen:
 Python 3.12, Werkzeugpruefung, eigene USA SLUS-20328 v1.00, erfolgreicher Build.
-Vor **Check connection** die angezeigte Build-ID und genaue Compiler/MSVC-Version
+Vor **Run connection checks** die angezeigte Build-ID und genaue Compiler/MSVC-Version
 mit dem Kollegen vergleichen. Bei Abweichung stoppen, dasselbe Testbundle und
 dieselbe MSVC-Version verwenden und neu bauen. Die Pruefung vergleicht zusaetzlich
 die ISO-Hashes; Build-ID und Compiler allein sind keine Freigabe.
@@ -225,41 +231,68 @@ PowerShell-Befehle einzugeben.
   Testregel deaktivieren und die temporaere Router-Portfreigabe schliessen.
 
 Danach im Launcher Host/Join waehlen, beim Join die richtige Host-IP mit der
-Bildschirmtastatur eingeben und beide **Check connection** ausloesen. Erst wenn
-Build, Compiler, ISO und UDP bestanden haben, wird **Start game** angeboten.
+Bildschirmtastatur eingeben und beide **Run connection checks** ausloesen. Erst wenn
+Build, Compiler, ISO und UDP bestanden haben, wird **Start direct game** angeboten.
 Ein Timeout bedeutet zuerst IP, Firewall und Route pruefen; ein TCP-Test
-beweist keine UDP-Erreichbarkeit. Nach Spielende **Collect logs** waehlen und
+beweist keine UDP-Erreichbarkeit. Nach Spielende **Collect online logs** waehlen und
 das ZIP am angezeigten Dateipfad im Explorer suchen. Die Sammlung erfolgt lokal;
 vor privater Weitergabe den Inhalt pruefen.
 
-## Controller walk (advanced direct connection)
+## Controller walk (direct connection)
 
-1. Select T4, then Settings > Advanced > **Direct connection (LAN / no server)**.
-   One player chooses **Host** (P1); the other chooses **Join** (P2).
+1. Select T4, then Online with LB/RB. While you are not logged in, go down to the last links
+   of the login card and choose **Direct connection (LAN / no server)**. (The same entry is under
+   Settings > Advanced.) The link does not open while the launcher is busy with a request or a
+   game runs; while logged in to the lobby it is not shown (log out first). One player chooses **Host** (P1); the other
+   chooses **Join** (P2).
 2. The joining player enters the host's IPv4 address using the **on-screen
    keyboard**. Use the host's VPN address when both PCs use the same VPN.
    The default UDP port is 7400. Arrange the address with the other player
    outside the launcher; direct IP has no player directory (the lobby has one).
-3. Both players select **Check connection**. The check waits up to 90 seconds
+3. Both players select **Run connection checks**. The check waits up to 90 seconds
    for the peer. It compares the build identity, compiler/MSVC version and ISO
    SHA-256 hash, then checks two-way UDP reachability. Each check explains its
    status in the selected language. A missing identity, mismatch, invalid ISO
-   or unreachable peer prevents Start game. Back cancels a pending check.
-4. After all checks pass, each player selects **Start game**. This is a separate
-   action; a successful check never launches T4 by itself. Choose characters
-   and stage in T4's normal menus. This beta does not promise direct entry into
-   a fight, trusted match results or persistent sessions with new opponents.
+   or unreachable peer prevents Start direct game. Back cancels a pending check.
+4. After all checks pass, each player selects **Start direct game**. This is a separate
+   action; a successful check never launches T4 by itself. The game starts with
+   "Start at VS character select" on (the Tekken 4 launcher's default); choose
+   characters and stage in T4's own menus. This beta does not promise direct entry into
+   a fight, trusted match results, a rematch question or persistent sessions with
+   new opponents. There is no rounds choice: both games use the game's default.
    **T4 Online lobby** at the end of the list switches to the lobby screen.
 5. To stop the owned T4 process and return, hold View + Menu (Share + Options)
    on one controller for two seconds. An external game is never taken over.
-6. After closing T4, **Collect logs** calls the installed T4
+6. After closing T4, **Collect online logs** calls the installed T4
    `tools\collect_test_logs.ps1` and writes diagnostic zip files in the launcher's
    local user folder. Collection uses the owned check/run records and includes
    filtered netplay log lines, validated build/preflight metadata and basic
    hardware facts. The installed collector redacts paths and network addresses;
    it excludes raw stdout/stderr, saves, game data and pictures. Its behavior
    must be verified against the shipped T4 release. Review each zip before
-   sharing it outside the PC. **Back** returns through the launcher screens.
+   sharing it outside the PC.
+7. **Back** (B, or the **Back to login** row) ends the direct connection: opened from the login
+   card it returns to the card with the focus on **Direct connection**; opened from Settings it
+   returns to Settings.
+
+### The other player uses the Tekken 4 launcher
+
+The other side does not need OpenRecomp. A player of the Tekken 4 launcher (its Online page,
+`tools\net_play.py` behind it) can host for an OpenRecomp player or join one:
+
+- Both use UDP port **7400** (the Tekken 4 launcher's default; leave its port unchanged).
+- In the Tekken 4 launcher keep **Start at VS character select** ticked (its default). The
+  two games compare this setting when they connect: unticked on one side, they refuse each other.
+- Leave its rounds choice empty: OpenRecomp's direct connection sends none, and the games compare it.
+- Both need the same Tekken 4 version, built with its own compiler from each player's own USA
+  disc image: the UDP check of both launchers compares build, compiler and game files.
+- The Host enters nothing; the Join player types the host's address in their launcher. Start
+  at the same time: **Run connection checks** here, Host or Join there. The Tekken 4 launcher starts
+  its game right after its own check, so choose **Start direct game** here as soon as all checks pass.
+
+The test `tests/test_t4_direct_compat.py` holds OpenRecomp's side of this; with
+`OPENRECOMP_TEST_T4_TREE=<Tekken 4 folder>` it also compares it with that folder's
+`tools\net_play.py`. A match between the two launchers on two PCs was not tested yet.
 
 Direct IP requires a working UDP route. The launcher does not configure a router,
 VPN or firewall and supplies no NAT traversal or relay fallback. A blocked route
@@ -329,5 +362,5 @@ without port forwarding.
 
 Apart from the one-PC lobby check above, the launcher window, a game, a build and
 real networking were not started for this source review. Runtime compatibility and the two-PC result remain release
-acceptance work; see [T4_FIRST_RUN.md](T4_FIRST_RUN.md) and
-[PACKAGING.md](PACKAGING.md) for the other gates.
+acceptance work; see [T4_FIRST_RUN.md](https://github.com/TheWishin/OpenRecomp-FGC/blob/main/docs/T4_FIRST_RUN.md) and
+[PACKAGING.md](https://github.com/TheWishin/OpenRecomp-FGC/blob/main/docs/PACKAGING.md) for the other gates.

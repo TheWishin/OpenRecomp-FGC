@@ -31,13 +31,17 @@ class Online:
 
     @staticmethod
     def _direct_online(g):
-        """Direct connection is an explicit adapter mode opened from Advanced settings."""
+        """Direct connection is an explicit adapter mode, opened from the Online card or from Advanced settings."""
         capabilities = g.a.online_state().get("capabilities") or {}
         return bool(capabilities.get("direct_ip"))
 
-    def _open_direct_online(self, g):
+    def _open_direct_online(self, g, from_card=False):
+        """Settings > Advanced (Back returns there) or the Online card's footer row (Back returns to the card)."""
         if self._online_action(g, "mode_direct") and self._direct_online(g):
-            self.__dict__.setdefault("direct_from_settings", set()).add(g.id)
+            settings = self.__dict__.setdefault("direct_from_settings", set())
+            card = self.__dict__.setdefault("direct_from_card", set())
+            (card if from_card else settings).add(g.id)
+            (settings if from_card else card).discard(g.id)
             self._go(g, "online")
 
     def _direct_online_back(self, g):
@@ -48,11 +52,46 @@ class Online:
                 self.direct_from_settings.discard(g.id)
                 self._go(g, "settings")
             return
+        if g.id in self.__dict__.get("direct_from_card", set()):
+            # Opened from the Online card: back to the card, the focus on its Direct connection row.
+            if self._online_action(g, "mode_lobby") and not self._direct_online(g):
+                self.direct_from_card.discard(g.id)
+                self.__dict__.setdefault("direct_landing", set()).add(g.id)
+                self._go(g, "online")
+            return
         self.screen = "start"
         self.start_focus = self.games.index(g)
 
+    def _direct_entry_item(self, g, state):
+        """The Online card's footer row to the direct page (Host / Join without a lobby server)."""
+        capabilities = state.get("capabilities") or {}
+        label = capabilities.get("direct_label", "@t4.direct_advanced")
+        hint = capabilities.get("direct_hint", "@t4.direct_hint")        # each game's own sentence (CD2)
+        running = any(getattr(game.a, "running", lambda: False)() for game in self.games)
+        off = (bool(state.get("busy")) or state.get("phase", "offline") not in ("offline", "error", "kicked")
+               or bool(state.get("recovery_codes")) or running)
+        return dict(kind="action", id="mode_direct", label=label, verb="" if off else "@open", disabled=off,
+                    hint=hint,
+                    detail=dict(kicker="@section.online", title=label, lead=hint, leadLines=6, rows=[]),
+                    run=None if off else lambda: self._open_direct_online(g, from_card=True))
+
+    def _direct_land(self, g, out):
+        """Back from a direct page opened on the card: the focus goes to the card's Direct connection row."""
+        landing = self.__dict__.get("direct_landing")
+        if not landing or g.id not in landing:
+            return
+        landing.discard(g.id)
+        index = next((n for n, item in enumerate(out) if item.get("id") == "mode_direct"), None)
+        if index is None:
+            return
+        self.__dict__.setdefault("login_focused", set()).add(g.id)
+        self.focus[g.id + ":online"] = index
+
     def _direct_online_items(self, g):
         state = g.a.online_state()
+        session = getattr(self, "_session_direct_items", None)
+        if session and (state.get("capabilities") or {}).get("direct_kind") == "session":
+            return session(g, state)
         phase = state.get("phase", "offline")
         busy = bool(state.get("busy")) or phase in ("checking", "starting", "playing")
         message = state.get("message") or "@t4.direct_hint"
@@ -107,7 +146,8 @@ class Online:
             out.append(dict(kind="action", id="network:" + step, label=label, hint=hint,
                             detail=dict(kicker="@t4.network.title", title=label, lead=hint,
                                         leadLines=10, rows=[])))
-        back = action("direct_back", "@t4.direct_back", "@t4.direct_hint")
+        from_card = g.id in self.__dict__.get("direct_from_card", set())
+        back = action("direct_back", "@online_ui.login_back" if from_card else "@t4.direct_back", "@t4.direct_hint")
         back["run"] = lambda: self._direct_online_back(g)
         out.append(back)
         return self._remember_online_rows(g, out)
@@ -314,6 +354,8 @@ class Online:
                 out.append(action("login_register", "@online.register"))
             from . import nav_accounts
             out.extend(nav_accounts.rows(self, g, state, action))
+            if capabilities.get("direct_available"):
+                out.append(self._direct_entry_item(g, state))
         elif phase in ("logged_in", "searching", "cancelling"):
             fighters = g.a.fighters()
             if fighters:
@@ -394,6 +436,7 @@ class Online:
         self._land_on_result(g, state, out)
         if out and out[0].get("region") == "login":
             self._login_start_focus(g, out)
+            self._direct_land(g, out)
         else:
             self.__dict__.setdefault("login_focused", set()).discard(g.id)
         return out

@@ -91,15 +91,15 @@ game's file (not while the game runs). A toggle writes `1` / `0` into env, arg a
 
 ```json
 "updates": {
- "repository": "owner/repo", "repository_id": "123456789",
+ "repository": "example/your-game", "repository_id": "123456789",
  "asset": "Game-{version}.zip", "channel": "stable",
  "verification": {"method": "ed25519", "key": "<64 hex>", "sums": "SHA256SUMS", "signature": "SHA256SUMS.sig"},
  "installed_version": [{"file": "version.json", "json_key": "version"}, {"file": "README.txt", "prefix": "Game "}]
 }
 ```
 
-- `repository` / `repository_id`: the GitHub repository and its number (`https://api.github.com/repos/owner/repo`
-  -> `id`): downloads are accepted only from that repository's release files (as for T5DR and T4).
+- `repository` / `repository_id`: the GitHub repository and its number
+  (`https://api.github.com/repos/example/your-game` -> `id`): downloads are accepted only from that repository's release files (as for T5DR and T4).
 - `asset`: the release zip's name with `{version}` (tag without `v`) or `{tag}`.
 - `channel`: `stable` (published plain `vX.Y.Z` only) or `prerelease` (also published pre-releases). Drafts never.
 - `verification.method`:
@@ -115,24 +115,25 @@ game's file (not while the game runs). A toggle writes `1` / `0` into env, arg a
   made has its own marker, which comes first.
 
 The launcher checks once after its start (at most once an hour per game) and, when GitHub has a newer release,
-the tile and the Play page say "Version X is out (owner/repo). Update it with the game's own updater." A manifest
-does not download or install releases; a game whose updates need more (TAG2's signed update manifest, its build
-from the player's disc) does that in its adapter (`code_adapter`).
+the tile and the Play page say "Version X is out (example/your-game). Update it with the game's own updater." A
+manifest does not download or install releases. `updates` is optional: without it the launcher asks nobody and
+the game updates itself (as TAG2 PC does, below). If `updates` is there, every required field must be there.
 
 ## Example: Tekken Tag Tournament 2 (`games/tag2.json`)
 
-TAG2 PC (frameperfectlab.com) is the first game added this way. What its manifest does, what stays in the tag2
-adapter:
+TAG2 PC (frameperfectlab.com) is the first game added this way. OpenRecomp only starts a TAG2 PC that is
+already on the player's PC: it names, downloads, unpacks and installs nothing of TAG2, and it asks nobody for
+TAG2's updates (TAG2's own launcher updates itself). What its manifest does, what stays in code:
 
-| TAG2 adapter (branch tag2) | `games/tag2.json` |
+| Where | What |
 | --- | --- |
-| finds the install: the chosen folder, beside the launcher, Downloads, Desktop (`TAG2*`) | `install.detect` `Tag2Launcher.exe`, `install.search` the same three places |
-| starts the built game with its 40 arguments, shader preparation, audio check | `start.exe` = TAG2's own launcher (`Tag2Launcher.exe`): it builds, updates and starts the game |
-| Stop: WM_CLOSE, 5 s, then end | `stop.close_window_seconds: 5` |
-| tile picture `%OPENRECOMP_HOME%\art\tag2\hero.png` | `art.cache: "hero.png"` |
-| update check: TAG2's signed manifest (RSA) + GitHub releases | `updates`: GitHub `adageshi/tag2-pc`, `TAG2-PC-Launcher-{version}.zip`, GitHub digest; installed version from `state.json` `highest_version`, else `README.txt` after "TAG2 PC " |
-| accounts, ranked, Play online | `online.mode: external` (TAG2's launcher does it) |
-| build from ISO + Title Update, engine updates, repair, controls, settings | stays in the adapter (`code_adapter: "tag2"`) |
+| `install.detect`, `install.search` | finds the install: `Tag2Launcher.exe` in the chosen folder, beside the launcher, in Downloads or on the Desktop (`TAG2*`) |
+| `start.exe` | TAG2's own launcher (`Tag2Launcher.exe`): it builds, updates and starts the game |
+| `stop.close_window_seconds: 5` | Stop: WM_CLOSE, 5 s, then end |
+| `art.cache: "hero.png"` | tile picture `%OPENRECOMP_HOME%\art\tag2\hero.png` |
+| `online.mode: external` | the Online section points at TAG2's own launcher |
+| no `updates` | no update check; the tag2 adapter reads the installed version from `state.json` `highest_version`, else `README.txt` after "TAG2 PC " |
+| `code_adapter: "tag2"` | the adapter starts the built game through TAG2's own launcher Core, its quick settings, and says when the game is not built yet |
 
 It is `"shelf": "found"`: the tile appears only on a PC where a TAG2 folder is found, so players without TAG2
 see nothing new. To always show it, copy the file to `%OPENRECOMP_HOME%\games\tag2.json`, remove
@@ -162,17 +163,6 @@ its Build page.
  "start": {"exe": "Tag2Launcher.exe"},
  "stop": {"close_window_seconds": 5},
  "art": {"cache": "hero.png"},
- "updates": {
-  "repository": "adageshi/tag2-pc",
-  "repository_id": "1428232403",
-  "asset": "TAG2-PC-Launcher-{version}.zip",
-  "channel": "stable",
-  "verification": {"method": "github-sha256"},
-  "installed_version": [
-   {"file": "state.json", "json_key": "highest_version"},
-   {"file": "README.txt", "prefix": "TAG2 PC "}
-  ]
- },
  "online": {"mode": "external", "note": {"en": "TAG2's own launcher signs you in and finds matches; rooms are made in the game's Online menu.", "de": "..."}}
 }
 ```

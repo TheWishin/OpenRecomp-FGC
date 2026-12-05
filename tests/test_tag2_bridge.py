@@ -9,6 +9,7 @@ runs on the adapter's launch path, the bridge's `start_info`. Set OPENRECOMP_TAG
 of a TAG2 PC install to run the same cases against the published Core: it only constructs start settings in an
 empty temporary root and never starts anything.
 """
+import gc
 import http.server
 import itertools
 import json
@@ -19,6 +20,7 @@ import tempfile
 import threading
 import time
 import unittest
+import warnings
 from pathlib import Path
 
 from openrecomp import __version__
@@ -48,7 +50,23 @@ class Service(http.server.BaseHTTPRequestHandler):
         pass
 
 
-class HostedBase(unittest.TestCase):
+class NoResourceWarnings:
+    """Every test ends with nothing of the host left open: no ResourceWarning (unclosed pipe, process still
+    running) from the test, the host's reader threads or the garbage collector, whatever -W says."""
+
+    def watch_resources(self):
+        catcher = warnings.catch_warnings(record=True)
+        seen = catcher.__enter__()
+        warnings.simplefilter("always", ResourceWarning)
+
+        def check():
+            gc.collect()
+            catcher.__exit__(None, None, None)
+            self.assertEqual([str(w.message) for w in seen if issubclass(w.category, ResourceWarning)], [])
+        self.addCleanup(check)                  # first in, last out: after the host was closed
+
+
+class HostedBase(NoResourceWarnings, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.shared = tempfile.TemporaryDirectory()
@@ -68,6 +86,7 @@ class HostedBase(unittest.TestCase):
         cls.addClassCleanup(cls.server.shutdown)
 
     def setUp(self):
+        self.watch_resources()
         Service.seen, Service.refuse = [], {}
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -131,6 +150,23 @@ class Hosted(HostedBase):
         os.replace(os.path.join(self.root, tag2_core.CORE_FILE), os.path.join(self.root, "moved.dll"))   # not held open
         self.assertEqual(self.core.call("hello")["build"], 16)
         self.assertEqual(Core(self.root).problem(), "@tag2.core_missing")
+
+    def test_close_ends_the_host_and_lets_go_of_everything(self):
+        self.core.call("hello")
+        proc, readers = self.core.proc, list(self.core.readers)
+        self.assertEqual(len(readers), 2)
+        self.core.close()
+        self.assertIsNotNone(proc.returncode)
+        self.assertTrue(proc.stdin.closed and proc.stdout.closed and proc.stderr.closed)
+        self.assertFalse(any(reader.is_alive() for reader in readers))
+        self.wait_event("closed")
+        self.assertEqual(self.core.call("hello")["protocol"], 3)                # asked again: a new host
+        proc, readers = self.core.proc, list(self.core.readers)
+        proc.kill()                                                             # a host that went away by itself
+        proc.wait(10)
+        self.core.close()
+        self.assertTrue(proc.stdin.closed and proc.stdout.closed and proc.stderr.closed)
+        self.assertFalse(any(reader.is_alive() for reader in readers))
 
     def test_the_host_refuses_a_core_that_is_not_the_checked_one(self):
         self.core.call("hello")
@@ -303,13 +339,14 @@ class LaunchContractStandIn(LaunchContract, HostedBase):
 
 
 @unittest.skipUnless(WINDOWS and os.environ.get("OPENRECOMP_TAG2_CORE"), "set OPENRECOMP_TAG2_CORE to a TAG2 PC install's Core")
-class LaunchContractPublishedCore(LaunchContract, unittest.TestCase):
+class LaunchContractPublishedCore(LaunchContract, NoResourceWarnings, unittest.TestCase):
     """The same cases with the Core of a TAG2 PC install: it must be one of the published Cores the adapter loads.
     Having compiled against it also shows the current Ranked team API is there (PreviewRankedTeamAsync,
     BeginRankedTeamIntent and PlayRankedAsync's team selector are used by Tag2Bridge.cs)."""
     label = "published"
 
     def setUp(self):
+        self.watch_resources()
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = os.path.join(self.tmp.name, "empty-root")

@@ -1,7 +1,8 @@
 """Tekken Tag Tournament 2 (TAG2 PC): account, team and Ranked screens on top of the manifest game.
 
-games/tag2.json finds the install, shows its updates and opens TAG2's own launcher. This adapter adds what data
-cannot do, through TAG2's own launcher Core (tag2_core.py): sign in / create account, play offline and online,
+games/tag2.json finds a TAG2 PC that is already on this PC and opens TAG2's own launcher. OpenRecomp names, asks,
+downloads, unpacks and installs nothing of TAG2: no download page, no release lookup, no update check (TAG2's own
+launcher updates itself). Not found: the tile stays hidden. This adapter adds what data cannot do, through TAG2's own launcher Core (tag2_core.py): sign in / create account, play offline and online,
 the Ranked team with outfits, the Ranked request and the Ranked record. Nothing of TAG2's service or matchmaking
 is rebuilt here, and the Core, the game and TAG2's launcher are used unchanged.
 
@@ -18,10 +19,12 @@ import os
 import threading
 import types
 
+from .. import game_manifest as gm
 from .. import i18n
 from ..audio_output import default_audio_output
 from ..manifest import save_config
 from .manifest_game import ManifestGame
+from . import tag2_ready
 from .tag2_core import Core, CoreError
 
 def _fighters():
@@ -46,12 +49,17 @@ SETTINGS = (          # id, Core field, label, [(value, label)]
 )
 DEFAULTS = dict(SkipStartupIntros=False, GraphicsBackend="d3d12", RenderScale=1, PresentVSync=False)
 MAX_SETTINGS_BYTES = 1024 * 1024
+VERSION_RULES = (     # where TAG2 PC writes its version (read only; games/tag2.json has no updates block)
+    {"file": "state.json", "json_key": "highest_version"},
+    {"file": "README.txt", "prefix": "TAG2 PC "},
+)
 LIVE_ROWS = ("tag2_sign_in", "tag2_register", "tag2_other_account", "tag2_play_online", "tag2_ranked",
              "tag2_ranked_cancel", "tag2_progress")
 
 
 class Tag2(ManifestGame):
     native_label = "@tag2.native_label"
+    missing_hint = "@tag2.not_found"    # what the shelf and the Build page say when no TAG2 PC is on this PC
     STOP_WAIT = 5
 
     def __init__(self, manifest, config=None, *, core=None, **kwargs):
@@ -75,7 +83,16 @@ class Tag2(ManifestGame):
         self._account = None            # the Core's answer once it was asked
         self._saved = None              # the Core's settings once it was asked
         self.audio_output = default_audio_output     # True / False / None (cannot tell); tests replace it
+        self._no_audio_confirmed = False             # "Start anyway" without an audio output, this session
         self._stop_timer = None
+        self._readiness = None          # (time, tag2_ready.readiness()) for a few seconds
+        self.build_tools = tag2_ready.build_tools    # tests replace it
+
+    def shelf_visible(self):
+        """The tile shows when a TAG2 PC is found on this PC. Test switches only ("tag2": {"show": true} in the
+        config, or OPENRECOMP_TAG2_SHELF=1): the tile of a missing install shows anyway and says it was not found;
+        nothing is offered to download."""
+        return self.found() or os.environ.get("OPENRECOMP_TAG2_SHELF") == "1" or self._prefs().get("show") is True
 
     def live(self):
         """The account, online and Ranked rows: only when the player (or a tester) switched them on."""
@@ -179,9 +196,15 @@ class Tag2(ManifestGame):
             self._say(i18n.literal(text) if text else "@tag2.core_failed")     # the Core's own sentence
 
     # ---------------------------------------------------------------- state
+    def installed_version(self):
+        """The version TAG2 PC wrote into its folder (state.json, else README.txt); "" when it says none."""
+        return super().installed_version() or (gm.installed_version(self.root, VERSION_RULES) if self.root else "")
+
     def status(self):
         st = super().status()
-        if self.ready() and st["status"] == "@ready":
+        if not self.found():
+            st["detail"] = self.missing_hint
+        elif self.ready() and st["status"] == "@ready":
             why = self.core_problem()
             if why:
                 st["detail"] = why
@@ -189,7 +212,31 @@ class Tag2(ManifestGame):
                 st["detail"] = i18n.literal(self._status)
             elif self._message:
                 st["detail"] = self._message
+            elif not self.running() and self._missing():
+                st["detail"] = self._missing()          # not built yet (and maybe no C++ tools): where to do it
         return st
+
+    # ---------------------------------------------------------------- what the install still needs
+    def readiness(self):
+        """tag2_ready.readiness() of the folder in use, read again after a few seconds (only files are read)."""
+        import time
+        now = time.monotonic()
+        if self._readiness is None or now - self._readiness[0] > 5:
+            self._readiness = (now, tag2_ready.readiness(self.root, tools=self.build_tools))
+        return self._readiness[1]
+
+    def _missing(self):
+        """What the install still needs before it can play ("" = nothing): a build, and maybe the C++ tools first."""
+        if not self.root:
+            return ""
+        state = self.readiness()
+        if state["built"]:
+            return ""
+        return "@tag2.install.not_built" if state["tools"] else "@tag2.install.not_built_tools"
+
+    def build_ready(self):
+        """Building stays in TAG2's own launcher; the page says what this install still needs."""
+        return self._missing() or super().build_ready()
 
     def _local(self, name):
         return os.path.join(self.root, "local", name)
@@ -226,10 +273,22 @@ class Tag2(ManifestGame):
 
     def start_warning(self, what):
         """A warning the player confirms before this start ("" = none). TAG2's public build can end right after
-        start when Windows has no playback device; the start is not held back and nothing is worked around."""
+        start when Windows has no playback device; the start is not held back and nothing is worked around.
+        Asked once per launcher session: after "Start anyway" (start_warning_confirmed) the next starts go without
+        it, until a start sees an audio output again; the next time there is none, it is asked again."""
         if what not in ("start", "tag2_play_online", "tag2_ranked") or self.core_problem() or self._game is not None:
             return ""
-        return "@tag2.no_audio" if self.audio_output() is False else ""
+        audio = self.audio_output()
+        if audio is True:
+            self._no_audio_confirmed = False
+        if audio is not False or self._no_audio_confirmed:
+            return ""
+        return "@tag2.no_audio"
+
+    def start_warning_confirmed(self, text):
+        """The player read start_warning()'s text and started anyway (nav_dialog)."""
+        if text == "@tag2.no_audio":
+            self._no_audio_confirmed = True
 
     def open_native(self):
         if self._game is not None or self._busy():
@@ -368,10 +427,8 @@ class Tag2(ManifestGame):
                                                    rows=more.pop("rows", [])), **more)
 
     def online_items(self):
-        why = self.core_problem()
-        if why:
-            return [self._row("tag2_core", "@tag2.account", why, disabled=True)] + super().online_items()
-        if not self.live():
+        if self.core_problem() or not self.live():
+            # A Core this launcher cannot use: the tile status says why, once; the section is TAG2's own launcher.
             return super().online_items()               # TAG2's own launcher signs in and finds matches
         busy = self._busy()
         line = i18n.literal(self._status) if busy and self._status else ("@tag2.working" if busy else self._message)

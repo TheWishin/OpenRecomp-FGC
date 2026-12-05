@@ -20,17 +20,6 @@
  "start": {"exe": "Tag2Launcher.exe"},
  "stop": {"close_window_seconds": 5},
  "art": {"cache": "hero.png"},
- "updates": {
-  "repository": "adageshi/tag2-pc",
-  "repository_id": "1428232403",
-  "asset": "TAG2-PC-Launcher-{version}.zip",
-  "channel": "stable",
-  "verification": {"method": "github-sha256"},
-  "installed_version": [
-   {"file": "state.json", "json_key": "highest_version"},
-   {"file": "README.txt", "prefix": "TAG2 PC "}
-  ]
- },
  "online": {
   "mode": "external",
   "note": {

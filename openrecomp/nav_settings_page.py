@@ -57,9 +57,10 @@ class SettingsPage:
         capabilities = state.get("capabilities") or {}
         if capabilities.get("direct_available"):
             busy = bool(state.get("busy")) or state.get("phase") not in ("offline", "error", "kicked")
-            extra.append(dict(kind="action", id="mode_direct", label="@t4.direct_advanced", group="advanced",
+            label = capabilities.get("direct_label", "@t4.direct_advanced")   # also a footer row of the Online card
+            extra.append(dict(kind="action", id="mode_direct", label=label, group="advanced",
                               verb="" if busy else "@open", disabled=busy, hint="@t4.direct_mode_hint",
-                              detail=dict(kicker="@settings_ui.group.advanced", title="@t4.direct_advanced",
+                              detail=dict(kicker="@settings_ui.group.advanced", title=label,
                                           lead="@t4.direct_mode_hint", rows=[]),
                               run=None if busy else lambda: self._open_direct_online(g)))
         if "controls" in self.sections(g):

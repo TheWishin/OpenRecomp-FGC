@@ -1,6 +1,6 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="openrecomp/ui/assets/logo-wordmark.svg">
-  <img alt="OpenRecomp-FGC" src="openrecomp/ui/assets/logo-wordmark-light.svg" height="72">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/TheWishin/OpenRecomp-FGC/main/openrecomp/ui/assets/logo-wordmark.svg">
+  <img alt="OpenRecomp-FGC" src="https://raw.githubusercontent.com/TheWishin/OpenRecomp-FGC/main/openrecomp/ui/assets/logo-wordmark-light.svg" height="72">
 </picture>
 
 # OpenRecomp-FGC
@@ -9,37 +9,41 @@
 the couch: designed for controller use, with mouse and keyboard support too. Physical-pad acceptance is still required. Button prompts follow the device you
 used last.
 
-**Release 0.1.8.** Download `OpenRecomp-v0.1.8.zip` or `OpenRecomp-FGC-Setup-0.1.8.exe` from
-https://github.com/TheWishin/OpenRecomp-FGC/releases. What is new: [CHANGELOG.md](CHANGELOG.md).
+**Release 0.1.9.** Download `OpenRecomp-v0.1.9.zip` or `OpenRecomp-FGC-Setup-0.1.9.exe` from
+https://github.com/TheWishin/OpenRecomp-FGC/releases. What is new: [CHANGELOG.md](https://github.com/TheWishin/OpenRecomp-FGC/blob/main/CHANGELOG.md).
 
 > OpenRecomp-FGC contains **no game data**: no ISO, no packages, no keys, no BIOS, no translated game code, no game art.
 > You build each game from your own copy. Pictures on the launcher are read from your own build and stay on your PC.
 
 ## Status
 
-Release 0.1.8 (it includes everything planned for 0.1.7). The launcher runs Tekken 5: Dark Resurrection (through an installed T5DR Online) and Tekken 4 (USA)
+Release 0.1.9. The launcher runs Tekken 5: Dark Resurrection (through an installed T5DR Online) and Tekken 4 (USA)
 and has a free slot for more. Online opens the same login and lobby screens as T5DR:
 guest or account login, player list, rooms, chat, quick match and challenges through a T4
 lobby server (Tekken 4) or the T5DR lobby (Tekken 5 DR). Ranked is available when the server enables it and requires an account;
 T4 keeps separate ratings and uses the shared 37-rank T5DR ladder for tier labels,
-retaining server-supplied labels when no known tier is available. Direct IP or VPN is under
-Settings > Advanced > **Direct connection (LAN / no server)**. Tekken Tag Tournament 2 (TAG2 PC 0.16.33, an install
-you already have) can be started offline from here, with four quick settings; its sign-in, online play and Ranked
-stay in TAG2's own launcher ([docs/TAG2.md](docs/TAG2.md)).
+retaining server-supplied labels when no known tier is available. Tekken 4 also plays by direct IP or VPN with no
+server: **Direct connection (LAN / no server)** is a link at the bottom of the Online login card and is still under
+Settings > Advanced. Tekken Tag Tournament 2 (TAG2 PC 0.16.33, already on your PC) can be started offline from
+here, with four quick settings; OpenRecomp-FGC does not get, install, build or update TAG2 PC, and its sign-in,
+online play and Ranked stay in TAG2's own launcher ([docs/TAG2.md](docs/TAG2.md)).
 
 Known issues (the same list as in the changelog): pads, including the PlayStation reader and the Pad bindings pages,
-are tested with stand-ins and not yet on real hardware; Tekken 4 online through the launcher needs a T4 lobby server
-and direct entry into a fight is not verified against a real Tekken 4 build; the Tekken 5 DR in-game rematch has not
-had its two-PC test yet; the Tekken 4 intro's sound and picture are not in sync (Settings > Tekken 4 > Delay intro
-sound: 1770); the Tekken 4 HON-MARU stage is not yet confirmed by a player. The Tekken 4 rematch question in the
-game is on by default but appears online only once the lobby server offers it (not yet); both players need Tekken 4
-0.1.5-beta.
+are tested with stand-ins and not yet on real hardware; Tekken 4's direct entry into a fight is not verified against
+a real Tekken 4 build, and its Direct connection was not tried between two PCs yet, nor against the Tekken 4
+launcher's Host / Join; the in-game rematch questions of Tekken 5 DR and Tekken 4 have not had their two-PC test yet;
+the Tekken 4 intro's sound and picture are not in sync (Settings > Tekken 4 > Delay intro sound: 1770); the Tekken 4
+HON-MARU stage is not yet confirmed by a player; TAG2's sign-in, online play and Ranked were never tried live and are
+off; the TAG2 start was checked against a copy of TAG2 0.16.33's launcher code, not with a real game start; a TAG2 PC
+that is not built yet still says "Ready" on its tile. The Tekken 4 rematch question in the game is on by default
+(casual matches, and the deciding game of a challenge) and appears online when the lobby server offers it; both
+players need Tekken 4 0.1.5-beta.
 
 ## Requirements
 
 - Windows 10 or 11, 64-bit. Nothing else to install for the launcher: the zip brings its own Python and Qt (no
   Python, Visual Studio, Git or Microsoft download). Linux and macOS: not supported
-  ([Steam Deck notes](docs/LINUX_STEAM_DECK.md)).
+  ([Steam Deck notes](https://github.com/TheWishin/OpenRecomp-FGC/blob/main/docs/LINUX_STEAM_DECK.md)).
 - Each game has its own needs, the same as in its own notes: **Tekken 5 DR** needs a DirectX 12 graphics card, a
   processor with SSE4.1 (from T5DR Online 1.2.3 an older processor gets a slower build) and 4 GB RAM (see the
   [T5DR Online requirements](https://github.com/TheWishin/T5DROnline#requirements)); **Tekken 4** needs OpenGL 4.3, 4 GB
@@ -52,10 +56,10 @@ game is on by default but appears online only once the lobby server offers it (n
 
 ## Install
 
-1. Download `OpenRecomp-FGC-Setup-0.1.8.exe` (installs the launcher) or `OpenRecomp-v0.1.8.zip` from the Releases page.
+1. Download `OpenRecomp-FGC-Setup-0.1.9.exe` (installs the launcher) or `OpenRecomp-v0.1.9.zip` from the Releases page.
    Windows may warn once about an unsigned program.
-2. Setup: run it. Zip: extract **everything** into its own folder and open `OpenRecomp.exe`. Do not run it from
-   inside the zip viewer.
+2. Setup: run it, then start **OpenRecomp-FGC** from the Start menu. Zip: extract **everything** into its own folder
+   and open `OpenRecomp-FGC\run.cmd`. Do not run it from inside the zip viewer.
 3. On the shelf choose a game and install it (Tekken 5 DR: T5DR Online; Tekken 4: its release). The launcher checks
    every download.
 4. **Build** the game from your own copy (Tekken 5 DR: `.pkg` and `.rap`; Tekken 4: the ISO) and press Play.
@@ -63,7 +67,7 @@ game is on by default but appears online only once the lobby server offers it (n
 | Game | How it connects | Sections |
 |---|---|---|
 | Tekken 5: Dark Resurrection | an installed [T5DR Online](https://github.com/TheWishin/T5DROnline) | Play, Online, Build, Replays, Settings |
-| Tekken 4 (USA, SLUS-20328) | a portable T4 release, or the sibling T4 source in the test bundle | Play, Online (lobby), Build, Settings (advanced direct IP/VPN) |
+| Tekken 4 (USA, SLUS-20328) | a portable T4 release, or the sibling T4 source in the test bundle | Play, Online (lobby, and direct IP/VPN from the login card), Build, Settings |
 | Free slots | a manifest (below) | what the manifest says |
 
 T4 Online always opens on login or the lobby, including when the shipped **T4 Online**
@@ -96,18 +100,18 @@ local totals in your selected language.
 Automated tests exercise launcher logic with fakes and inert temporary files.
 They do not prove real two-PC synchronization, physical pad operation, visual
 readability, the compiled starter or a packaged update. See the acceptance checks
-in [INSTALLING.md](docs/INSTALLING.md), [PACKAGING.md](docs/PACKAGING.md) and the
+in [INSTALLING.md](docs/INSTALLING.md), [PACKAGING.md](https://github.com/TheWishin/OpenRecomp-FGC/blob/main/docs/PACKAGING.md) and the
 online guide. Before handover run
 `.venv\Scripts\python.exe -m unittest discover -s tests` and record its result.
 The source-only package check is
 `.venv\Scripts\python.exe tools\package_release.py --scan-only`.
-The owner can start with the German [20-minute pad check](docs/HAND_CHECK.md);
+The owner can start with the German [20-minute pad check](https://github.com/TheWishin/OpenRecomp-FGC/blob/main/docs/HAND_CHECK.md);
 it does not replace the longer release checks.
 
 ## Start
 
-The player release is for Windows 10/11: extract the whole release zip and open `OpenRecomp.exe` (see Install above).
-The controller walk is in [T4 first run](docs/T4_FIRST_RUN.md).
+The player release is for Windows 10/11: Setup, or extract the whole release zip and open `OpenRecomp-FGC\run.cmd` (see Install above).
+The controller walk is in [T4 first run](https://github.com/TheWishin/OpenRecomp-FGC/blob/main/docs/T4_FIRST_RUN.md).
 
 For this source checkout, you need Python 3.12:
 
@@ -132,10 +136,10 @@ Keep the folders together and double-click `OpenRecomp-FGC/run.cmd`; the bundled
 launcher runtime needs no separate installation or first-start download.
 Dependency licences stay alongside the runtime. No ISO, package, executable game
 build, game data or game pictures are included. See
-[packaging details](docs/PACKAGING.md) for the exact runtime catalog and scans,
-and the [hand check](docs/HAND_CHECK.md) for the two-PC walk through both games.
+[packaging details](https://github.com/TheWishin/OpenRecomp-FGC/blob/main/docs/PACKAGING.md) for the exact runtime catalog and scans,
+and the [hand check](https://github.com/TheWishin/OpenRecomp-FGC/blob/main/docs/HAND_CHECK.md) for the two-PC walk through both games.
 
-Follow the German [test-bundle walk](docs/T4_FIRST_RUN.md). The launcher finds
+Follow the German [test-bundle walk](https://github.com/TheWishin/OpenRecomp-FGC/blob/main/docs/T4_FIRST_RUN.md). The launcher finds
 `T4/`, checks build tools by itself (this **source** test bundle only: it installs missing ones with winget or
 verified official downloads; the player release of Tekken 4 needs no tools and downloads nothing), verifies the
 player's ISO and shows build progress. Then open Online and log in to the T4 lobby.
@@ -217,9 +221,10 @@ Each game keeps its own releases, login and servers; removing it from the shelf 
 its files and player data in place. The T5DR launcher remains available alongside this one.
 
 Recomp authors can publish one `openrecomp-game.json` file using the
-[versioned manifest specification](docs/ADD_YOUR_GAME.md). The Generic adapter needs no
+[versioned manifest specification](https://github.com/TheWishin/OpenRecomp-FGC/blob/main/docs/ADD_YOUR_GAME.md). The Generic adapter needs no
 launcher code from them for basic launching and declared JSON settings. Tekken Tag
-Tournament 2 has a placeholder in the small known-games catalog until its repository is known.
+Tournament 2 is only a placeholder in the small known-games catalog: the launcher starts a TAG2 PC that is
+already on your PC and offers nothing to download ([docs/TAG2.md](docs/TAG2.md)).
 
 ## Layout
 

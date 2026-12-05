@@ -153,8 +153,8 @@ class FolderRowAndLongPaths(unittest.TestCase):
         with mock.patch.object(game_setup.gr, "check_target", return_value=""), \
                 mock.patch.object(game_setup.gr, "space_needed", return_value=1), \
                 mock.patch.object(game_setup.gr, "free_space", return_value=10):
-            for parent, long, problem in (("C:\Games", False, ""), ("D:\\" + "x" * 70, True, ""),
+            for parent, long, problem in ((r"C:\Games", False, ""), ("D:\\" + "x" * 70, True, ""),
                                           ("D:\\" + "x" * 130, True, "@setup.path_too_long")):
-                with mock.patch.object(game_setup.gr, "target_folder", return_value=parent + "\T4"):
+                with mock.patch.object(game_setup.gr, "target_folder", return_value=parent + r"\T4"):
                     space = setup.space("t4", parent)
                 self.assertEqual((space["long"], space["problem"]), (long, problem), parent[:12])

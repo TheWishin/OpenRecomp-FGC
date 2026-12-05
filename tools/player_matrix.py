@@ -7,6 +7,7 @@ import argparse
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -39,6 +40,7 @@ WAIVERS = {
                    "row 'Fresh ISO build, spaces + Unicode' (build/release-gate/fresh-attempt3/player-build.json)")),
 }
 CHILD = Path(__file__).with_name("player_matrix_child.py")
+RUNTIME_TOOL = Path(__file__).with_name("portable_runtime.py")
 
 
 class MatrixError(ValueError):
@@ -92,13 +94,27 @@ def source_fingerprint(root):
     return _hash_files(entries, text=True)
 
 
+def _runtime_tool():
+    spec = importlib.util.spec_from_file_location("player_matrix_portable", RUNTIME_TOOL)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def runtime_fingerprint(root):
+    """The runtime a release ships: the prepared runtime folder and a package's portable/ hash the same
+    because the lock's omit list (tools/portable_runtime.lock.json) is left out of both."""
     root = Path(root)
     if (root / "portable").is_dir():
         root /= "portable"
     if not (root / "pythonw.exe").is_file():
         raise MatrixError("The tested portable Python is missing")
-    return _hash_files(_files(root))
+    runtime = _runtime_tool()
+    try:
+        patterns = runtime.omit_patterns()
+    except (OSError, ValueError) as error:
+        raise MatrixError("Portable runtime lock refused: " + str(error)) from error
+    return _hash_files((name, path) for name, path in _files(root) if not runtime.is_omitted(name, patterns))
 
 
 def fingerprint(root):
@@ -480,13 +496,16 @@ def print_table(rows):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--launcher", required=True, type=Path, help="unpacked release or installed Setup folder (read only)")
-    parser.add_argument("--scratch", type=Path, default=Path(r"D:\or-matrix"))
+    parser.add_argument("--scratch", type=Path, required=True,
+                        help="new private folder for the run folders (outside this checkout and every input)")
     parser.add_argument("--config", type=Path, help="private matrix inputs JSON; no accounts or credentials")
     parser.add_argument("--report", type=Path, help="default <run>/report.json")
-    parser.add_argument("--heavy-lock-dir", type=Path, default=Path(r"C:\T5DROnline\build\int115"))
+    parser.add_argument("--heavy-lock-dir", type=Path, required=True,
+                        help="folder of the HEAVY*.lock slots this machine's heavy jobs share")
     parser.add_argument("--heavy-wait", type=float, default=0.0, metavar="SECONDS",
                         help="wait this long for a free heavy slot before a case is BLOCKED (default: do not wait)")
-    parser.add_argument("--timeout", type=float, default=180)
+    parser.add_argument("--timeout", type=float, default=300,
+                        help="seconds per case (default 300; with 180 fresh-t5dr once timed out on a loaded PC)")
     parser.add_argument("--waive", action="append", default=[], metavar="CASE",
                         help="apply the owner-approved waiver to a BLOCKED case (only t4-iso has one; see WAIVERS)")
     parser.add_argument("--full", action="store_true", help="request a complete build; unauditable native pipelines remain blocked")

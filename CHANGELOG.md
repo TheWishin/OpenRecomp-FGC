@@ -3,6 +3,59 @@
 Player-facing changes of OpenRecomp-FGC. The games have their own notes (TheWishin/T5DROnline,
 TheWishin/Tekken4Recomp).
 
+## v0.1.9
+
+Tekken 4's direct connection is now one press away on the Online card, for the day a lobby server cannot be
+reached. Tekken Tag Tournament 2 is started only from a TAG2 PC that is already on your PC, and it asks and says
+each thing once. The download is smaller: player pages only, and the bundled runtime without Qt's developer files.
+
+- **Tekken 4: Direct connection from the Online card.** Host and Join by IP address (LAN, VPN or a forwarded port)
+  need no lobby server. The link **Direct connection (LAN / no server)** at the bottom of the Online login card
+  opens it; Back returns to the card. It is still under Settings > Advanced too, and it works when the lobby server
+  cannot be reached. The other player can use OpenRecomp-FGC or the Tekken 4 launcher's own Host / Join (keep
+  "Start at VS character select" ticked and its rounds choice empty there).
+- **Tekken 4: the rematch question in the game also comes in challenges.** A challenge (a casual set, first to N)
+  now gets the game's own "Rematch?" too, in the game that decides it (the games before it go on by themselves, as
+  before); when both say yes the next match plays on in the running game. Ranked sets stay
+  as before. As in 0.1.8 it appears only when the lobby server offers it and both players have Tekken 4 0.1.5-beta.
+- **Tekken 4 online: your own private messages show up again.** A private message you sent reached the other
+  player, but it never appeared in your own conversation and its text stayed in the input box. Now it shows in
+  the conversation right away and the box is empty again, as in Tekken 5 DR.
+- **Tekken Tag Tournament 2: starts a TAG2 PC that is on your PC.** OpenRecomp-FGC starts a TAG2 PC that is
+  already on your PC; it does not get, install, build or update TAG2 PC, and it contains no TAG2 file. The tile
+  shows only when TAG2 PC is found beside the OpenRecomp-FGC folder, in Downloads or on the Desktop (or in a folder
+  chosen earlier); docs/TAG2.md says how to move it there. The TAG2 page now tells you when
+  the game is not built yet and whether the Microsoft C++ build tools TAG2's build needs were found; building stays
+  in TAG2's own launcher. Details: docs/TAG2.md.
+- **Tekken Tag Tournament 2 says each thing once.** The "no audio output" question comes once per launcher session
+  (again only when an audio output was there in between), "This TAG2 version is not known to this launcher yet"
+  shows once, on the tile, and the helper that runs TAG2's launcher code is always closed when the launcher is
+  done with it. While a game folder is added, the page shows that game's own text (TAG2 showed Tekken 4's lines).
+- **Settings saved by other tools are read.** A `config.json` saved by another program with a UTF-8 BOM (for
+  example Windows PowerShell 5.1's `Set-Content -Encoding utf8`) was ignored as a whole, so the launcher started
+  with default settings; it is read now, and the next save writes it without the BOM. Whole numbers saved as text
+  (`"t4_intro_audio_delay_ms": "1770"`, `"ui_sound_volume": "80"`) count like numbers. A file or value that cannot
+  be used is named in one line of `openrecomp.log` in the launcher's data folder.
+- **A smaller download.** The zip carries the player pages only (the developer pages are on GitHub), and the
+  bundled runtime leaves out Qt's developer programs, headers, stubs, scripts and translations, which the launcher
+  never loads. `BUNDLE.txt` is only in the Tekken 4 zip now. `START_HERE.txt` and `START_HIER.txt` name
+  `OpenRecomp-FGC\run.cmd` correctly again (0.1.8 printed a broken file name there).
+
+### Known issues
+
+- **Pads are not tried on real hardware yet.** The PlayStation pad reader (DualShock 4, DualSense, Edge) and the
+  Tekken 5 and Tekken 4 Pad bindings pages are tested with stand-ins only; the pad binding fix of 0.1.7 too.
+- **Tekken 4 online:** direct entry into a fight and the game's fighter and stage choice are not verified against a
+  real Tekken 4 build. The Direct connection from the Online card was not tried between two PCs yet, nor against
+  the Tekken 4 launcher's Host / Join.
+- **The in-game rematch questions (Tekken 5 DR and Tekken 4) have not had their two-PC test yet.**
+- **Tekken 4: the intro's sound and picture are not in sync** (the music starts about 2 seconds before the first
+  scene). Settings > Tekken 4 > Delay intro sound: 1770 holds the sound until the first scene.
+- **Tekken 4 HON-MARU stage:** not yet confirmed by a player.
+- **TAG2:** sign-in, online play and Ranked were never tried against TAG2's live service and are off. The start was
+  checked against a copy of TAG2 0.16.33's launcher code, not with a real game start. A TAG2 PC that is not built
+  yet still says "Ready" on its tile; its Build page says "Not built yet".
+
 ## v0.1.8
 
 0.1.7 was never released on its own: **this release includes everything planned for 0.1.7** (the section below),
@@ -64,7 +117,7 @@ choice, and fixes for stuck builds and cut-off updates. The ranked costume needs
   percentage and the time left of the build, install or update that runs. A click (F7; on a pad: Quick access >
   Show progress) opens its card. The bar goes when the job ends.
 - **Tekken 5 DR: one set of settings for both launchers.** What you set in OpenRecomp (display, resolution, graphics, input delay, training, sounds, replays, name ...) is what T5DR's own launcher shows, and the other way round, like the controls since 0.1.7. Nothing to do: your existing settings are taken over at the first start (where both launchers had a different value, the one saved last wins; the old files are kept as backups in `%APPDATA%\T5DROnline\settings-backup`). Package, licence and language stay per launcher. Details: docs/SETTINGS_SYNC.md.
-- **New: `--offline` starts the game at once.** `OpenRecomp.exe --offline` (or `--offline t5dr` / `--offline t4`)
+- **New: `--offline` starts the game at once.** `OpenRecomp-FGC\run.cmd --offline` (or `--offline t5dr` / `--offline t4`)
   starts the game offline in fullscreen without the main menu or the Online page: for a desktop shortcut or Steam's
   launch options, and for playing with a controller only.
 - **Fixed: Tekken 4's Build could stay at "Checking the build tools" for ever.** A tool on the PC that did not answer

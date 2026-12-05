@@ -56,8 +56,20 @@ class IntroAudioDelay(unittest.TestCase):
         self.assertEqual(i18n.localize(self.row()["options"][-1][1], "de"), "1500 ms")
         self.assertEqual(self.core.launched[INTRO_AUDIO_DELAY_ENV], "1500")
 
+    def test_a_whole_number_saved_as_text_counts_too(self):
+        # Windows PowerShell or a text editor can write "1770" (a string): the same delay as 1770.
+        for text, ms in (("1770", 1770), (" 900 ", 900), ("0", 0)):
+            with self.subTest(text=text):
+                self.config["t4_intro_audio_delay_ms"] = text
+                self.assertEqual(self.row()["value"], ms)
+                self.adapter._start()
+                if ms:
+                    self.assertEqual(self.core.launched[INTRO_AUDIO_DELAY_ENV], str(ms))
+                else:
+                    self.assertNotIn(INTRO_AUDIO_DELAY_ENV, self.core.launched)
+
     def test_anything_else_is_off(self):
-        for invalid in ("1770", 1770.0, True, -1, 5001, None, [1770]):
+        for invalid in ("17x0", "-5", "5001", "²", 1770.0, True, -1, 5001, None, [1770]):
             with self.subTest(value=invalid):
                 self.config["t4_intro_audio_delay_ms"] = invalid
                 self.assertEqual(self.row()["value"], 0)

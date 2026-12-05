@@ -128,8 +128,9 @@ def load_games(config):
 
     manifests, problems = mf.load_all()
     games = [Game(m, adapters.make(m, config)) for m in manifests]
-    # A manifest game with "shelf": "found" shows only on a PC that has it (games/tag2.json: no tile for everyone)
-    games = [g for g in games if g.m.get("shelf") != "found" or g.a.found()]
+    # A manifest game with "shelf": "found" shows only on a PC that has it (games/tag2.json: no tile for everyone),
+    # unless its adapter says otherwise (TAG2: the player switched its tile on to install it)
+    games = [g for g in games if g.m.get("shelf") != "found" or g.a.shelf_visible()]
     playtime_store = shared_store()
     for game in games:
         game.a.playtime_store = playtime_store

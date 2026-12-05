@@ -114,6 +114,7 @@ class MainMenuTests(unittest.TestCase):
         self.assertEqual(adapter.calls, [])
 
     def test_game_art_overlay_keeps_help_readable_over_a_white_background(self):
+        import os
         import tempfile
         from PySide6.QtCore import QObject, QUrl
         from PySide6.QtGui import QColor, QGuiApplication, QImage
@@ -146,6 +147,7 @@ class MainMenuTests(unittest.TestCase):
                     if child.property("position") is not None and child.property("color") is not None]
 
         try:
+            os.makedirs(ui.parents[1] / "build", exist_ok=True)      # build/ is git-ignored: a fresh clone has none
             with tempfile.TemporaryDirectory(prefix="vibe-menu-white-", dir=ui.parents[1] / "build") as directory:
                 image = QImage(8, 8, QImage.Format_RGB32)
                 image.fill(QColor("white"))

@@ -22,12 +22,12 @@ Built into `openrecomp/updater.py`:
 | `RELEASE_PUBLIC_KEYS` | one Ed25519 key, key id `240b33a1229ca79b` |
 
 The private key never enters a repository, a package, a chat or a log. How it is kept, backed up and
-replaced: [RELEASE_KEYS.md](RELEASE_KEYS.md). With an empty or incomplete channel the launcher checks
+replaced: [RELEASE_KEYS.md](https://github.com/TheWishin/OpenRecomp-FGC/blob/main/docs/RELEASE_KEYS.md). With an empty or incomplete channel the launcher checks
 nothing and installs nothing; there is no unsigned fallback.
 
 ## What a release contains
 
-`tools/make_release.py` makes every file ([RELEASING.md](RELEASING.md)):
+`tools/make_release.py` makes every file ([RELEASING.md](https://github.com/TheWishin/OpenRecomp-FGC/blob/main/docs/RELEASING.md)):
 
 * `OpenRecomp-vX.Y.Z.zip`: the `OpenRecomp-FGC/` program folder (launcher source, its private
   `portable/` Python and Qt, `run.cmd`, `release.json`) and the start texts beside it.
@@ -101,4 +101,4 @@ ignored for any other address. Tests: `tests/test_updater.py`, `tests/test_relea
 ## Not covered by the automatic checks
 
 A clean Windows PC without Python, SmartScreen and antivirus on other PCs, network proxies, and a real
-GitHub release (the first one is checked by hand after publishing, see [RELEASING.md](RELEASING.md)).
+GitHub release (the first one is checked by hand after publishing, see [RELEASING.md](https://github.com/TheWishin/OpenRecomp-FGC/blob/main/docs/RELEASING.md)).

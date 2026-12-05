@@ -120,8 +120,8 @@ in your project's documented data location. Removing a registration leaves the g
 files and data untouched.
 
 The small [known-games catalog](../openrecomp/data/known_games.json) has a disabled
-Tekken Tag Tournament 2 placeholder until its author supplies the repository and manifest.
-No repository or support claim is guessed. The existing T5DR launcher stays active beside
+Tekken Tag Tournament 2 placeholder (no repository); the launcher only starts a TAG2 PC that is already on the PC
+([TAG2.md](TAG2.md)). No repository or support claim is guessed. The existing T5DR launcher stays active beside
 OpenRecomp-FGC; see [T5DR coexistence](T5DR_COEXISTENCE.md).
 
 Before asking to be listed, publish your manifest, supported input revision/hash, release

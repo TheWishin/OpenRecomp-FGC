@@ -380,13 +380,79 @@ def install(path):
     return m
 
 
-def load_config():
+LOG_FILE = "openrecomp.log"            # read by Check my problem's report (t4_report.py)
+LOG_MAX = 256 * 1024
+_logged = set()
+
+
+def log_line(text):
+    """One line in <user dir>/openrecomp.log; never raises (a log must not stop the launcher)."""
+    import time
+    line = time.strftime("%Y-%m-%d %H:%M:%S ") + " ".join(str(text).split())
     try:
-        with open(os.path.join(user_dir(), "config.json"), encoding="utf-8") as f:
-            cfg = json.load(f)
-        return cfg if isinstance(cfg, dict) else {}
-    except (OSError, ValueError, RecursionError):
+        folder = user_dir()
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, LOG_FILE)
+        try:
+            if os.path.getsize(path) > LOG_MAX:
+                os.replace(path, path + ".1")
+        except OSError:
+            pass
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass
+
+
+def _log_once(key, text):
+    if key not in _logged:
+        _logged.add(key)
+        log_line(text)
+
+
+def load_config():
+    """config.json as a dict. A UTF-8 BOM (Windows PowerShell 5.1's Set-Content -Encoding utf8 writes one) is
+    accepted; a file that cannot be used gives {} and one log line, never a silent loss."""
+    path = os.path.join(user_dir(), "config.json")
+    try:
+        with open(path, "rb") as f:
+            raw = f.read()
+    except FileNotFoundError:
         return {}
+    except OSError as e:
+        _log_once(("config", "read"), f"config.json could not be read ({type(e).__name__}): launcher defaults used")
+        return {}
+    try:
+        cfg = json.loads(raw.decode("utf-8-sig"))
+    except (ValueError, RecursionError) as e:
+        _log_once(("config", "parse"), f"config.json is not valid JSON ({type(e).__name__}): launcher defaults used, "
+                                       "the file is kept as it is")
+        return {}
+    if not isinstance(cfg, dict):
+        _log_once(("config", "type"), "config.json is not a JSON object: launcher defaults used, the file is kept")
+        return {}
+    if raw.startswith(b"\xef\xbb\xbf"):
+        _log_once(("config", "bom"), "config.json starts with a UTF-8 BOM: read anyway; the next save writes it without")
+    return cfg
+
+
+def config_int(cfg, key, low, high, default=None):
+    """An integer setting of the config: a whole number low..high, also written as text ("1770"). Anything else
+    gives default and one log line naming the key."""
+    value = cfg.get(key) if isinstance(cfg, dict) else None
+    if value is None:
+        return default
+    number = None
+    if type(value) is int:
+        number = value
+    elif isinstance(value, str) and re.fullmatch(r"\s*[+-]?[0-9]{1,9}\s*", value):
+        number = int(value)
+    if number is not None and low <= number <= high:
+        return number
+    shown = repr(value)
+    shown = shown if len(shown) <= 40 else shown[:37] + "..."
+    _log_once(("value", key, repr(value)), f"config.json: {key} = {shown} ignored (a whole number {low}..{high} is needed)")
+    return default
 
 
 def save_config(cfg):
@@ -395,7 +461,7 @@ def save_config(cfg):
     folder = user_dir()
     path = os.path.join(folder, "config.json")
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8-sig") as f:        # a BOM written by another tool is fine; we write none
             existing = json.load(f)
     except FileNotFoundError:
         pass

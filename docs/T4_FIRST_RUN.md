@@ -94,9 +94,9 @@ zu Dateien und Lizenzen stehen in [PACKAGING.md](PACKAGING.md).
 ## Portable release player walk
 
 1. Extract the complete launcher release to a writable folder and open
-   `OpenRecomp.exe`. The release must include its private runtime; a player
-   should not install Python, Qt or developer tools. `run.cmd` is for source
-   checkouts, not the player installation procedure.
+   `OpenRecomp-FGC\run.cmd` (or install with Setup). The release includes its
+   private runtime (`portable\`); a player does not install Python, Qt or
+   developer tools.
 2. With a pad, select T4 on the shelf and confirm. Choose the player's complete
    portable T4 release zip or its extracted folder. Browse folders/drives and
    choose files using directions, Confirm and Back. No manifest editing is

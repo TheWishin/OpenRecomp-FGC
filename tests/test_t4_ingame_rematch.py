@@ -158,6 +158,35 @@ class AdapterTests(unittest.TestCase):
         self.playing()
         self.assertEqual(self.a.starts[-1].get("TEKKEN4_INGAME_REMATCH"), "1")
 
+    def test_casual_set_game_gets_the_switch_only_when_it_can_decide_the_set(self):
+        """A challenge is a casual first-to-N set. Mid-set the lobby's countdown starts the next game and sends no
+        rematch offer, so only a game that can end the set (a player one win short) asks the question."""
+        self.game()
+        self.playing(set=dict(id="set-casual-1", casual=True, rated=False, state="active", first_to=2,
+                              wins=[1, 0], number=2))
+        self.assertEqual(self.a.starts[-1].get("TEKKEN4_INGAME_REMATCH"), "1")
+
+    def test_mid_set_game_gets_no_switch_and_closes_without_a_vote(self):
+        self.game()
+        client = self.playing(set=dict(id="set-casual-2", casual=True, rated=False, state="active", first_to=2,
+                                       wins=[0, 0], number=1))
+        self.assertNotIn("TEKKEN4_INGAME_REMATCH", self.a.starts[-1])
+        self.assertIsNone(self.a._t4_ingame)
+        self.result(client, self.a.starts[-1]["TEKKEN4_NET_RESULT"], rule=False)
+        self.assertEqual(len(self.a.stops), 1)                              # closed with the verdict
+        client.rematch.assert_not_called()                                  # no vote went to the lobby
+
+    def test_the_set_rule(self):
+        from openrecomp.adapters.t4_online import _t4_set_allows_question as allows
+        self.assertTrue(allows({}))
+        self.assertTrue(allows(dict(state="ended", first_to=3, wins=[0, 0])))
+        self.assertFalse(allows(dict(state="active", rated=True, first_to=2, wins=[1, 1])))
+        self.assertTrue(allows(dict(state="active", first_to=1, wins=[0, 0])))
+        self.assertFalse(allows(dict(state="active", first_to=3, wins=[1, 1])))
+        self.assertTrue(allows(dict(state="active", first_to=3, wins=[2, 0])))
+        self.assertTrue(allows(dict(state="active", wins_needed=2, first_to=9, wins=[0, 1])))
+        self.assertFalse(allows(dict(state="active", first_to=2)))                    # score not known
+
     def test_no_switch_for_ranked_old_server_old_game_or_switch_zero(self):
         self.game()
         self.playing(current=ticket(ranked=True))

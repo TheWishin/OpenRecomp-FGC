@@ -64,7 +64,9 @@ class T4TestBundleTests(unittest.TestCase):
                     self.assertIn(phrase, text)
                 for stale in ("Visual Studio", "winget", "Testpaket", "test bundle", "CMake", "Ninja"):
                     self.assertNotIn(stale, text)
-            self.assertIn("T5DR-Online-1.2.0", result.read("BUNDLE.txt").decode("utf-8"))
+            note = result.read("BUNDLE.txt").decode("utf-8")
+            self.assertIn("Tekken 5 > Install", note)
+            self.assertNotIn("T5DR-Online-", note)
             self.assertFalse(any(name.startswith("T5DR") for name in result.namelist()))
             self.assertFalse(any(Path(name).suffix.lower() in bundle.IMAGE_SUFFIXES for name in result.namelist()))
             self.assertFalse(any(".venv" in name for name in result.namelist()))

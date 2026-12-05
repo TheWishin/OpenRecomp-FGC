@@ -117,6 +117,53 @@ def _family(iid):
     return next((p for p in TABLES if iid.startswith(p)), "")
 
 
+# The direct session page (Play by IP: host, join, play again). The adapter's snapshot names the allowed actions;
+# the page shows them in this vocabulary only, each with its own label (DESIGN_PL 4.2).
+SESSION_ACTIONS = ("host", "join", "cancel_match", "stop_match", "again", "leave")
+SESSION_LABELS = {"host": ("@direct.host", "@direct.host_hint"), "join": ("@direct.join", "@direct.join_hint"),
+                  "cancel_match": ("@cancel", ""), "stop_match": ("@online.stop_match", ""),
+                  "again": ("@direct.again", ""), "leave": ("@direct.leave", "")}
+SESSION_BUSY_PHASES = ("waiting", "connecting", "starting", "playing")
+SESSION_ROLES = {"host": "@direct.role_host", "join": "@direct.role_join"}
+
+
+def session_direct(state):
+    """True when the snapshot asks for the generic session page instead of a game's own direct page."""
+    caps = (state or {}).get("capabilities") or {}
+    return bool(caps.get("direct_ip")) and caps.get("direct_kind") == "session"
+
+
+def session_text(value):
+    """A text of the session snapshot as the view may show it: a catalog reference ("@key"), a catalog message with
+    values, or a literal. Anything else -- a plain string from the other PC included -- is shown as a literal, so it
+    can never be read as a catalog key or a placeholder. None or "" -> ""."""
+    english = i18n.catalog("en")
+    if value is None or value == "":
+        return ""
+    if isinstance(value, str):
+        return value if value.startswith("@") and value[1:] in english else i18n.literal(value)
+    if isinstance(value, dict):
+        if set(value) == {"_literal"}:
+            return i18n.literal(value["_literal"])
+        key, values = value.get("_text"), value.get("_values")
+        if key in english and isinstance(values, dict):
+            return i18n.message(key, **{str(name): _session_value(v) for name, v in values.items()})
+        return ""                                  # not a text: nothing is shown
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return i18n.literal(value)
+    return ""
+
+
+def _session_value(value):
+    """A placeholder value: numbers stay numbers, a plain string is always a literal (a name from the other PC),
+    a catalog message or literal goes through session_text."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return i18n.literal(value)
+    return session_text(value)
+
+
 class OnlineLayout:
     """Mixin of Nav: the lobby page's order, groups, chapter memory and its view."""
 
@@ -254,6 +301,68 @@ class OnlineLayout:
                 run=lambda kind=kind, iid=iid: self.open_room_flow(g, kind, iid)))
         self._group(page)
         return page
+
+    def _session_direct_items(self, g, state):
+        """The generic direct session page (Play by IP) for an adapter whose snapshot has direct_kind "session":
+        the status row, one row per allowed action, the address field, value rows, help rows, the lobby switch and
+        Back. Every action goes to online_action(id); every text from the snapshot goes through session_text."""
+        direct = state.get("direct") if isinstance(state.get("direct"), dict) else {}
+        capabilities = state.get("capabilities") or {}
+        phase = state.get("phase", "idle")
+        busy = bool(state.get("busy")) or phase in SESSION_BUSY_PHASES
+        title = session_text(direct.get("title")) or "@direct.title"
+        message = session_text(state.get("message")) or "@direct.hint"
+        values = []
+        for row in direct.get("rows") or []:
+            if not isinstance(row, dict):
+                continue
+            label = session_text(row.get("k"))
+            if not isinstance(label, str):        # a label is always one of our own catalog keys
+                continue
+            values.append(dict(k=label, v=session_text(row.get("v")), accent=bool(row.get("accent"))))
+        status_rows = list(values)
+        if state.get("role") in SESSION_ROLES:
+            status_rows.insert(0, dict(k="@direct.row.role", v=SESSION_ROLES[state["role"]]))
+        out = [dict(kind="action", id="online_status", label=title, hint=message,
+                    detail=dict(kicker="@section.online", title=title, lead=message, leadLines=6, rows=status_rows))]
+        out += self._other_launcher_items(g, state)
+
+        def action(iid, label, hint, disabled=False):
+            return dict(kind="action", id=iid, label=label, disabled=disabled, verb="" if disabled else "@confirm",
+                        hint=hint, detail=dict(kicker=title, title=label, lead=hint, leadLines=6, rows=[]),
+                        run=None if disabled else lambda: self._online_action(g, iid))
+
+        address = self._online_text_item(g, "online_address", "@direct.address", "@direct.address_hint")
+        address["detail"]["rows"] = [dict(k="@current", v=i18n.literal(g.a.text_value("online_address")))]
+        if busy:
+            address.update(disabled=True, run=None, verb="")
+        wanted = [iid for iid in direct.get("actions") or [] if isinstance(iid, str)]
+        shown = [iid for iid in SESSION_ACTIONS if iid in wanted]
+        shown.sort(key=wanted.index)               # the adapter's display order, our vocabulary only
+        for iid in shown:
+            label, hint = SESSION_LABELS[iid]
+            if iid == "cancel_match" and state.get("role") == "host" and phase == "waiting":
+                label = "@direct.stop_hosting"
+            if iid == "join":
+                out.append(address)                # type the address, then Join
+            out.append(action(iid, label, hint or message, busy and iid in ("host", "join")))
+        if "join" not in shown:
+            out.append(address)
+        for n, row in enumerate(values):
+            out.append(dict(kind="action", id="direct:%d" % n, label=row["k"], value=row["v"], hint=row["v"],
+                            detail=dict(kicker=title, title=row["k"], lead=row["v"], leadLines=10, rows=[])))
+        for n, text in enumerate(direct.get("help") or []):
+            text = session_text(text)
+            if text:
+                out.append(dict(kind="action", id="help:%d" % n, label=text, hint=text,
+                                detail=dict(kicker=title, title=title, lead=text, leadLines=10, rows=[])))
+        if capabilities.get("lobby_available") and not busy:
+            out.append(action("mode_lobby", "@direct.lobby", "@direct.lobby_hint"))
+        from_card = g.id in self.__dict__.get("direct_from_card", set())
+        back = action("direct_back", "@online_ui.login_back" if from_card else "@direct.back", message)
+        back["run"] = lambda: self._direct_online_back(g)
+        out.append(back)
+        return self._remember_online_rows(g, out)
 
     def _then_chapter(self, run, chapter):
         def go():
@@ -659,22 +768,24 @@ class OnlineLayout:
             phase = state.get("phase", "")
         except Exception:  # noqa: BLE001 -- the card without its error colour
             state, phase = {}, ""
-        primary_id = {"matched": "start_match", "result_sent": "return_lobby", "connecting": "cancel"}.get(phase)
+        session = session_direct(state)            # Play by IP: its phases are not the lobby's match phases
+        primary_id = None if session else {"matched": "start_match", "result_sent": "return_lobby",
+                                           "connecting": "cancel"}.get(phase)
         primary = next((row for row in lines if row.get("id") == primary_id), None)
         unique_rows = []
         for row in rows:
             if row not in unique_rows:
                 unique_rows.append(row)
         v["online"] = dict(layout="card", phase=phase, title=sd.get("title") or status.get("label", ""), message=sd.get("lead", ""),
-                           connection=connection(state.get("match") or {}) if phase in ("matched", "starting", "playing", "result", "result_sent") else None,
+                           connection=connection(state.get("match") or {}) if not session and phase in ("matched", "starting", "playing", "result", "result_sent") else None,
                            error=phase in ("error", "kicked"), primary=primary,
                            statusFocused=fi == si and si >= 0, statusIndex=si,
                            lines=lines[start:start + CARD_LINES], up=start > 0, down=start + CARD_LINES < len(lines),
                            detail=dict(title=d.get("title") or it.get("label", ""), lead=d.get("lead") or it.get("hint", ""),
                                        rows=unique_rows))
-        if phase == "starting":
+        if phase == "starting" and not session:
             v["online"]["title"] = "@online.starting" if (state.get("match") or {}).get("opponent_ready") is True else "@online.waiting_peer_ready"
-        if phase in ("matched", "starting") and (state.get("capabilities") or {}).get("lobby"):
+        if phase in ("matched", "starting") and not session and (state.get("capabilities") or {}).get("lobby"):
             v["online"]["backdrop"] = self._view_match_lobby(g, state)
 
     def _view_match_lobby(self, g, state):

@@ -9,6 +9,7 @@ import math
 import time
 
 from . import i18n
+from .nav_shelf import missing_hint
 
 QUIET_SECONDS = 120           # no new build output for this long: say the step is still working (T5DR issue #27)
 CLOCK_SECONDS = 0.5
@@ -170,7 +171,7 @@ class BuildPage:
                 card("game", "@build.card.game", install_problem, "error", game_items)
             elif not found:
                 installing = setup.get("phase") in ("installing", "updating")
-                text = ("@t5.folder_old" if g.a.setup_root() else
+                text = ("@t5.folder_old" if g.a.setup_root() else missing_hint(g.a) or
                         ("@build.game_text" if self._setup_supported(g) else "@build.game_folder_text"))
                 card("game", "@build.card.game", text, "work" if installing else "todo", game_items,
                      note=self._setup_progress_text(setup) if installing else "")
@@ -183,7 +184,7 @@ class BuildPage:
                      "todo", game_items)
             elif all(it.get("id") in ("folder", "folder:zip", "install_switch") for _i, it in game_items):
                 # 0.1.3: the folder in use (and the switch between known installs) -- a good folder is done, a wrong
-                # one says what is wrong with it (it used to say "no bundled build tools" for every T4 folder)
+                # one says what is wrong with it (it used to say "no bundled build tools" for every T4 folder).
                 folder = next((it for _i, it in game_items if it.get("id") == "folder"), None)
                 ok = folder is None or bool(folder.get("ok"))
                 files_first = ok and adapter == "t4"

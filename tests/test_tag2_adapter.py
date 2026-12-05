@@ -127,9 +127,7 @@ class WithoutTheCore(Tag2Case):
     def test_an_unknown_core_leaves_the_manifest_behaviour(self):
         self.core.why = "@tag2.core_unknown"
         rows = self.a.online_items()
-        self.assertEqual([r["id"] for r in rows], ["tag2_core", "own"])
-        self.assertEqual(rows[0]["hint"], "@tag2.core_unknown")
-        self.assertTrue(rows[0]["disabled"])
+        self.assertEqual([r["id"] for r in rows], ["own"])  # "version not known" is said once: on the tile (CD2)
         self.a.start()
         self.popen.assert_called_once()                 # TAG2's own launcher, as before
         self.assertEqual(self.core.requests, [])
@@ -417,6 +415,7 @@ class InTheLauncher(Tag2Case):
         self.answer(error=CoreError("error", "x"))
         for row, request in (("tag2_play_online", ("play", dict(mode="online"))),
                              ("tag2_ranked", ("ranked", dict(team=[9, 14], costumes=[-1, -1])))):
+            self.a._no_audio_confirmed = False               # each start row asks the same question
             items = {it["id"]: it for it in nav._items_online_rows(game) if it.get("id")}
             items[row]["run"]()
             self.assertEqual(nav.confirm_kind, "start_warning")

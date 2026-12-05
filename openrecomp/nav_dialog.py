@@ -15,7 +15,7 @@ class Dialog:
         text = warning(what) if callable(warning) else ""
         if not text:
             return go()
-        self.start_warning = dict(text=text, go=go)
+        self.start_warning = dict(text=text, go=go, adapter=g.a)
         self._ask("start_warning")
 
     def _dialog(self, a):
@@ -54,7 +54,11 @@ class Dialog:
             elif yes and self.confirm_kind == "stop_game" and not self._dry("@dry_stop"):
                 self._offline_action(self.game.a.stop)
             elif yes and self.confirm_kind == "start_warning":
-                self.__dict__.pop("start_warning")["go"]()         # the player read it and starts anyway
+                warning = self.__dict__.pop("start_warning")
+                confirmed = getattr(warning["adapter"], "start_warning_confirmed", None)
+                if callable(confirmed):
+                    confirmed(warning["text"])                     # the adapter does not ask again this session
+                warning["go"]()                                    # the player read it and starts anyway
             elif yes and self.confirm_kind == "rebuild":
                 self._start_build(self.game, force=True)
             elif yes and self.confirm_kind == "build_anyway":

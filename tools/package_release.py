@@ -38,7 +38,8 @@ SOURCE_GROUPS = {
                            "t5_coexist.py", "t5_compatibility.py", "t5_discovery.py", "t5_build_runtime.py", "t5_buildlock.py", "t5_runtime.py", "t5_monitor.py", "t4_region.py", "other_launchers.py",
                            "t5_accounts.py", "t5_challenges.py", "t5_community.py", "t5_features.py",
                            "t5_moderation.py", "t5_private_chat.py", "t5_profiles.py", "t5_rules.py", "t5_netext.py",
-                           "t5_spectating.py", "t5_tournaments.py", "manifest_game.py", "tag2.py", "tag2_core.py"),
+                           "t5_spectating.py", "t5_tournaments.py", "manifest_game.py", "tag2.py", "tag2_core.py",
+                           "tag2_ready.py"),
     # TAG2: the host of TAG2's own launcher Core (docs/TAG2.md): source text only, compiled on the player's PC
     "openrecomp/adapters/tag2_bridge": ("host.ps1", "Tag2Bridge.cs"),
     "openrecomp/data": ("known_games.json", "tag2_fighters.json"),
@@ -62,9 +63,10 @@ SOURCE_GROUPS = {
                             "IBMPlexSans-500.ttf", "IBMPlexSans-600.ttf", "OFL-BigShoulders.txt",
                             "OFL-IBMPlexMono.txt", "OFL-IBMPlexSans.txt"),
     "games": ("t4.json", "t5dr.json", "tag2.json"),
-    "docs": ("PACKAGING.md", "INSTALLING.md", "UPDATES.md", "T4_FIRST_RUN.md", "T4_ONLINE.md", "T5DR_ONLINE.md",
-             "T5DR_COEXISTENCE.md", "HAND_CHECK.md", "ADD_YOUR_GAME.md", "GAME_SETUP.md", "INSTALLER.md",
-             "RELEASING.md", "RELEASE_KEYS.md", "ADD_A_GAME.md", "TAG2.md"),
+    # Player pages only (0.1.9). Developer pages (PACKAGING, INSTALLER, RELEASING, RELEASE_KEYS, HAND_CHECK,
+    # ADD_A_GAME, ADD_YOUR_GAME, T4_FIRST_RUN, ...) stay in the repository; a shipped page links to them by full URL.
+    "docs": ("INSTALLING.md", "GAME_SETUP.md", "UPDATES.md", "T4_ONLINE.md", "T5DR_ONLINE.md",
+             "T5DR_COEXISTENCE.md", "TAG2.md"),
 }
 SOURCE_FILES = {folder + "/" + name for folder, names in SOURCE_GROUPS.items() for name in names}
 SOURCE_FILES.update(("LICENSE", "README.md"))

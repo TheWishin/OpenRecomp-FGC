@@ -60,6 +60,7 @@ Item {
         height: editable ? linkField.height : Math.max(Theme.target(44), linkRow.implicitHeight + 12)
         width: editable ? parent.width : Math.min(naturalWidth, parent.width); radius: 3
         color: b && b.focused ? page.root.bone : "transparent"
+        opacity: b && b.disabled ? 0.45 : 1                     // dimmed like a disabled Button
         EditableField { id: linkField; visible: link.editable; width: parent.width; root: page.root; field: link.b || ({}) }
         Row {
             id: linkRow
@@ -126,6 +127,9 @@ Item {
                 return false
             }
             Connections { target: page.root.backend; function onViewChanged() { Qt.callLater(() => loginViewport.revealFocused(content)) } }
+            // a new card (Back from the direct page lands on a footer row) or a resized window: reveal again once laid out
+            onContentHeightChanged: Qt.callLater(() => loginViewport.revealFocused(content))
+            onHeightChanged: Qt.callLater(() => loginViewport.revealFocused(content))
         }
         Column {
             id: content

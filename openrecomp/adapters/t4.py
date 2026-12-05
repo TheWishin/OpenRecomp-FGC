@@ -19,7 +19,7 @@ from .t5_online import game_process_running
 from .t4_install import install_root, install_source, source_root
 from .. import i18n, safety, t4_art, wine
 from ..fighter_render import t4_cache_token
-from ..manifest import art_dir, save_config
+from ..manifest import art_dir, config_int, save_config
 from ..game_releases import clear_rebuild, rebuild_required
 
 STEP_RE = re.compile(r"^\[(\d+)/(\d+)\]\s+(\w+)\s+-\s+(.*)$")
@@ -152,6 +152,8 @@ def load_core(root):
 class T4(T4Controls, T4Support, T4Online, Adapter):
     native_label = "@t4.native_label"
     other_launcher_game = "t4"           # its own launcher open too: other_launchers
+    adding_text = "@t4.installing"       # a chosen T4 release folder or zip is being added
+    checking_text = "@iso.checking"      # the chosen ISO is being checked
 
     def __init__(self, manifest, config, root, core=None):
         super().__init__(manifest, config)
@@ -503,8 +505,8 @@ class T4(T4Controls, T4Support, T4Online, Adapter):
 
     def _intro_audio_delay(self):
         # 0 = off. A whole number of milliseconds typed into the launcher's config counts too (0..5000).
-        saved = self.config.get("t4_intro_audio_delay_ms")
-        return saved if type(saved) is int and 0 < saved <= INTRO_AUDIO_DELAY_MAX else 0
+        # Typed by hand it may be text ("1770"): config_int takes that too and logs a value it cannot use.
+        return config_int(self.config, "t4_intro_audio_delay_ms", 0, INTRO_AUDIO_DELAY_MAX, 0)
 
     def _beta_env(self):
         # The Sunday experiments have no two-PC acceptance evidence yet.

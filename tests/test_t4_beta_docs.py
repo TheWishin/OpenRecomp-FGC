@@ -41,9 +41,18 @@ class T4BetaDocsTests(unittest.TestCase):
 
     def test_online_walk_has_checks_and_two_pc_release_gate(self):
         text = self.read("docs/T4_ONLINE.md")
-        for phrase in ("Host", "Join", "on-screen keyboard", "build", "MSVC", "ISO", "reachability", "Collect logs", "Back", "two physical PCs"):
+        for phrase in ("Host", "Join", "on-screen keyboard", "build", "MSVC", "ISO", "reachability", "Collect online logs", "Back", "two physical PCs"):
             self.assertIn(phrase, text)
         self.assertNotIn("t4lobby", text)
+
+    def test_online_walk_names_the_direct_buttons_as_the_launcher_shows_them(self):
+        from openrecomp import i18n
+        text = self.read("docs/T4_ONLINE.md")
+        for key in ("t4.direct_check", "t4.direct_start", "t4.direct_logs"):
+            self.assertIn("**" + i18n.text("en", key) + "**", text)
+        for old in ("**Check connection**", "**Start game**", "**Collect logs**"):
+            self.assertNotIn(old, text)
+        self.assertIn(i18n.text("en", "t4.direct_check"), i18n.text("en", "t4.network.check"))
 
     def test_t5dr_player_guide_describes_adapter_screens_and_remaining_checks(self):
         text = self.read("docs/T5DR_ONLINE.md")

@@ -3,6 +3,8 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
 $Root = [IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
 $Fetcher = Join-Path $Root 'tools\fetch_portable_runtime.ps1'
+# Inside the repository on purpose: the fetch script refuses any path outside it (Assert-LocalPath). A killed run
+# leaves the folder behind; .gitignore keeps it out of the repository.
 $Temporary = Join-Path $Root ('.portable-scan-test-' + [Guid]::NewGuid().ToString('N'))
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 Add-Type -AssemblyName System.IO.Compression

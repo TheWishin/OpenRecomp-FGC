@@ -3,11 +3,14 @@ import unittest
 from unittest import mock
 
 from openrecomp import i18n
+from openrecomp.adapters.t4 import T4
 from openrecomp.nav import Game, Nav
 from test_nav import Fake, manifest
 
 
 class FirstRunGame(Fake):
+    adding_text, checking_text = T4.adding_text, T4.checking_text      # the T4 adapter's own texts (0.1.9)
+
     def __init__(self, found=True):
         super().__init__(manifest("t4", adapter="t4"), is_ready=False)
         self.installed = found

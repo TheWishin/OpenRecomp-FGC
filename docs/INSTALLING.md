@@ -1,10 +1,9 @@
-# Launcher installation and owner checks
+# Launcher installation
 
-The release zip is designed to include its own Python 3.12 and PySide6. Players extract the
-whole zip to a writable folder and open `OpenRecomp.exe`. They do not install Python or run
-`run.cmd`; that command remains for development checkouts. The native starter and private
-runtime must be prepared separately before the offline packaging tool can assemble a release.
-No release binary or zip was built or packaged during this implementation.
+The release zip and Setup include their own Python 3.12 and PySide6 (`OpenRecomp-FGC\portable\`); players install
+nothing else. Setup: run it, then start **OpenRecomp-FGC** from the Start menu (or the desktop shortcut). Zip:
+extract the whole zip to a writable folder and open `OpenRecomp-FGC\run.cmd`. In a source checkout without
+`portable\`, the same `run.cmd` creates `.venv` on its first start.
 
 For the owner/colleague T4 test bundle, the maintainer instead runs
 `tools\make_t4_test_bundle.ps1` once in Windows PowerShell. It downloads and
@@ -12,23 +11,23 @@ checks the pinned portable runtime before assembling the source test ZIP.
 Extract the entire test ZIP, keep `OpenRecomp-FGC/` beside `T4/`, and double-click
 `OpenRecomp-FGC/run.cmd`. Its `portable/` runtime needs no separate installation
 or first-start dependency download. The source-checkout fallback in `run.cmd`
-still creates `.venv` when no portable runtime is present. This test bundle has
-no native `OpenRecomp.exe`; see [PACKAGING.md](PACKAGING.md) and the German
-[test-bundle walk](T4_FIRST_RUN.md).
+still creates `.venv` when no portable runtime is present. It starts like the
+release zip; see [PACKAGING.md](https://github.com/TheWishin/OpenRecomp-FGC/blob/main/docs/PACKAGING.md) and the German
+[test-bundle walk](https://github.com/TheWishin/OpenRecomp-FGC/blob/main/docs/T4_FIRST_RUN.md).
 
-This release candidate is a T4 beta: offline play plus online through a T4 lobby
+Tekken 4 is a beta: offline play plus online through a T4 lobby
 server using the shared T5DR login, lobby, rooms, chat and challenge screens. Online
 opens login even when the shipped **T4 Online** server entry is a placeholder; enter
 the server address there. T5DR Online accounts log in when the server shares those accounts;
 guests can also play. Ranked requires an account and a server that enables it.
 The result is reported automatically by supported games, followed by rematch or return
-to the lobby. Direct IP or VPN is under Settings > Advanced >
-**Direct connection (LAN / no server)**, selected only for the current launcher session.
+to the lobby. Direct IP or VPN is **Direct connection (LAN / no server)**: a link at the bottom
+of the Online login card, and still under Settings > Advanced; it is selected only for the current
+launcher session.
 See [T4_ONLINE.md](T4_ONLINE.md) for the handoff limits and controller walk.
 T5DR's Online section uses its installed lobby client; the
 old T5DR Online launcher remains available. See [T5DR_ONLINE.md](T5DR_ONLINE.md)
-for its controller screens and acceptance checks. A Sunday release depends on the owner's successful
-two-PC test; see [T4_ONLINE.md](T4_ONLINE.md).
+for its controller screens and acceptance checks.
 
 The starter sets `OPENRECOMP_HOME` to the per-user local application data folder's
 `OpenRecomp` directory unless the player already supplies an override. Configuration, game
@@ -46,9 +45,11 @@ in the player's language), or select its original release `.zip`. The adapter lo
 
 ## Straight into the game: `--offline`
 
-`OpenRecomp.exe --offline` starts the game played last, offline and in fullscreen, at once: no main menu, no Online
-page, nothing to click. `--offline t5dr` or `--offline t4` names the game. For a desktop shortcut, add it after the
-program in the shortcut's **Target**; as a Steam non-Steam game, put it into **Launch options**. The launcher stays
+`--offline` starts the game played last, offline and in fullscreen, at once: no main menu, no Online page, nothing to
+click. `--offline t5dr` or `--offline t4` names the game. Zip: `OpenRecomp-FGC\run.cmd --offline` (in a shortcut to
+`run.cmd`, put it after `run.cmd` in the **Target**). Setup's **OpenRecomp-FGC** shortcut: add it at the end of the
+**Target**, after `-B -m openrecomp`. As a Steam non-Steam game that starts `portable\pythonw.exe`, the **Launch
+options** are `%command% -B -m openrecomp --offline`. The launcher stays
 open behind the game. When the game cannot start yet (not built, an update running), the launcher shows the page
 that fixes it instead, and a controller works there like everywhere else.
 
@@ -102,37 +103,3 @@ to a separate helper. Games, builds, support work and online sessions must be cl
 installation. Confirmation requires QML to load and its event loop to reach the 15-second
 timer; this is a limited startup check, not a test of every workflow. A missing confirmation
 attempts rollback to the prior version. See [UPDATES.md](UPDATES.md) for recovery limits.
-
-## Owner decisions before a release
-
-- Choose this project's unique release channel name and GitHub release repository/numeric ID.
-- Supply this project's release signing public key in the launcher. Keep the private signing
-  key outside this public repository. Empty trust settings deliberately disable updates and
-  refuse packaging; T4 and T5DR release channels and signing keys are independent.
-- Prepare the reviewed private runtime, native starter, full license notices and exact
-  corresponding Qt/PySide6/shiboken6 source archives described in [PACKAGING.md](PACKAGING.md).
-
-The release tool reports `zip_bytes` and `unpacked_bytes` only after it actually assembles an
-archive. This implementation has no measured shipment size. Publishing, signing a real
-release, downloading dependencies and compiling the starter remain owner-run work.
-
-## Clean Windows PC acceptance checks still required
-
-Use a Windows 10/11 account with no Python, Qt or developer tools installed and a plain
-user-writable extraction folder. Check the native starter, all private Qt/QML plugins and
-fonts, first start with no games, a path containing spaces and non-ASCII characters, and
-moving the extracted launcher to a second folder. Check both default data storage and an
-`OPENRECOMP_HOME` override, with preferences surviving relocation and a signed update.
-
-Use a controller alone to register a player's own T4 folder and its original release zip,
-then check play/build handoff through that install's core. Check every supported controller
-and language at 1080p and Windows 150% scaling, including the pre-Python startup failure
-message. Complete the host/join/check/start/log-collection/Back walk on two physical PCs.
-No real install was opened
-and no game was started while implementing these changes.
-
-On a private test release channel, exercise valid updates, a foreign project's zip, changed
-checksum/signature, wrong channel, a prerelease tag, an occupied install, failed startup and
-rollback. Verify that the previous launcher reopens, the rollback message appears and player
-settings/game installs remain intact. Windows process handles, file locks, antivirus and
-actual native executable behavior require these real-machine checks in addition to fakes.

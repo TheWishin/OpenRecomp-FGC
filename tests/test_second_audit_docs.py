@@ -29,6 +29,11 @@ class SecondAuditDocsTests(unittest.TestCase):
                 self.assertIn("HAND_CHECK.md", text)
             for target in re.findall(r"\]\(([^)]+\.md)\)", text):
                 with self.subTest(source=name, target=target):
+                    # 0.1.9: a page the zip leaves out is linked by its full repository URL (it must still exist here)
+                    repository = "https://github.com/TheWishin/OpenRecomp-FGC/blob/main/"
+                    if target.startswith(repository):
+                        self.assertTrue((ROOT / target[len(repository):]).is_file())
+                        continue
                     self.assertTrue((ROOT / name).parent.joinpath(target).is_file())
 
     def test_parity_guide_does_not_claim_optional_integration_was_verified(self):

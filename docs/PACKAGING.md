@@ -6,6 +6,12 @@ layout the launcher's updater installs ([UPDATES.md](UPDATES.md)). The native-st
 after the bundle section (`package_release.py` without `--scan-only`, `OpenRecomp.exe` + `python/`) is a
 separate, unused path: its zip is not an update the launcher accepts.
 
+**Docs in the zip** (`SOURCE_GROUPS["docs"]` of `tools/package_release.py`): only the seven player pages
+`INSTALLING.md`, `GAME_SETUP.md`, `UPDATES.md`, `T4_ONLINE.md`, `T5DR_ONLINE.md`, `T5DR_COEXISTENCE.md` and
+`TAG2.md`. Developer pages, this one included (`PACKAGING.md`, `INSTALLER.md`, `RELEASING.md`,
+`RELEASE_KEYS.md`, `HAND_CHECK.md`, `ADD_A_GAME.md`, `ADD_YOUR_GAME.md`, `T4_FIRST_RUN.md` and the rest of
+`docs/`), stay in the repository only; a shipped page links to them with a full repository URL.
+
 The native-starter design: a Windows x64 zip with a native `OpenRecomp.exe`, a private CPython
 3.12, PySide6 Essentials 6.8.2.1, shiboken6 6.8.2.1 and the launcher source.
 Players extract the entire zip and run the executable; Python installation,
@@ -121,16 +127,36 @@ pinned dependency archive; this permits no game pictures or launcher screenshots
 The complete archive-member catalog cannot be inspected until the downloads
 have succeeded and passed their pinned hashes.
 
-For this lock, the complete suffix set is `._pth`, `.cat`, `.cpp`, `.dat`,
-`.dll`, `.exe`, `.h`, `.icns`, `.ico`, `.jpg`, `.js`, `.json`, `.lib`,
-`.metainfo`, `.png`, `.py`, `.pyc`, `.pyd`, `.pyi`, `.qm`, `.qml`,
-`.qmltypes`, `.rst`, `.spec`, `.txt`, `.typed`, `.xml` and `.zip`, plus
+**What is left out (the lock's `omit` list).** The release ships only what the
+launcher can load. `tools/portable_runtime.lock.json` has an `omit` list of
+patterns: a pattern ending in `/` drops that whole folder, any other pattern is a
+case-sensitive match over the whole path (`*` also crosses folders). For this
+lock it drops Qt's 14 developer programs beside `PySide6/__init__.py`
+(`assistant`, `designer`, `linguist`, `lrelease`, `lupdate`, `qmlcachegen`,
+`qmlformat`, `qmlimportscanner`, `qmllint`, `qmlls`, `qmltyperegistrar`, `rcc`,
+`svgtoqml`, `uic`), `PySide6/Qt6DesignerComponents.dll` (only `designer.exe`
+imports it), the folders `PySide6/include/`, `PySide6/typesystems/`,
+`PySide6/glue/`, `PySide6/doc/` and `PySide6/scripts/`, every `.lib` and `.pyi`
+file, and Qt's own translations `PySide6/translations/*.qm` (the launcher loads no
+Qt translation; its texts are `openrecomp/i18n/*.json`). That is 452 files and
+33,494,901 bytes of the 239,592,618 the archives hold. Omitted files stay in
+`dist/portable-runtime/` (the read-only input; the fetcher still checks all of
+them) and are left out of the catalog command below, of every release and test
+ZIP, and of `tools/player_matrix.py`'s runtime fingerprint. A ZIP that carries an
+omitted file is refused like any other unlisted file. The verifier refuses a
+pattern that matches nothing and a pattern that would drop a required file, the
+generated `_pth`, the Qt for Python source ZIP, or any licence, notice or
+`.dist-info` file. An empty list gives exactly the full runtime. `Qt6Designer`,
+`Qt6Help`, `Qt6UiTools`, `Qt6Test` and `Qt6QuickTest` stay: kept files import
+them (`QtDesigner.pyd`, `QtHelp.pyd`, `QtUiTools.pyd`, `QtTest.pyd`,
+`QtQuickTest.pyd`, the designer plugin and the QML test plugin).
+
+For this lock, the complete suffix set is `._pth`, `.cat`, `.dat`, `.dll`,
+`.exe`, `.js`, `.json`, `.metainfo`, `.png`, `.py`, `.pyc`, `.pyd`, `.qml`,
+`.qmltypes`, `.txt`, `.typed` and `.zip`, plus
 extensionless files. This describes the exact catalog, not an extension allowlist.
 For example, the verified wheel includes
 `portable/Lib/site-packages/PySide6/resources/icudtl.dat`,
-`portable/Lib/site-packages/PySide6/scripts/deploy_lib/pyside_icon.icns`,
-`portable/Lib/site-packages/PySide6/scripts/deploy_lib/pyside_icon.ico`,
-`portable/Lib/site-packages/PySide6/scripts/deploy_lib/pyside_icon.jpg`,
 `portable/Lib/site-packages/PySide6/qml/QtQuick/Controls/FluentWinUI3/dark/images/checkbox-indicator-checked.png`,
 `portable/Lib/site-packages/PySide6/support/__pycache__/__init__.cpython-310.pyc`
 and the extensionless `portable/Lib/site-packages/PySide6/qml/QtQuick/qmldir`.
@@ -312,3 +338,37 @@ game adapters, confirm only after the new UI is healthy, then force early exit
 and interrupted swap to verify rollback. Verify settings/artwork/manifests survive.
 Review each release's actual archive contents and license/source payload before
 publication. None of these native/runtime checks is replaced by the fake tests.
+
+## Owner decisions before a release (moved from INSTALLING.md)
+
+- Choose this project's unique release channel name and GitHub release repository/numeric ID.
+- Supply this project's release signing public key in the launcher. Keep the private signing
+  key outside this public repository. Empty trust settings deliberately disable updates and
+  refuse packaging; T4 and T5DR release channels and signing keys are independent.
+- Prepare the reviewed private runtime, native starter, full license notices and exact
+  corresponding Qt/PySide6/shiboken6 source archives described in this page.
+
+The release tool reports `zip_bytes` and `unpacked_bytes` only after it actually assembles an
+archive. This implementation has no measured shipment size. Publishing, signing a real
+release, downloading dependencies and compiling the starter remain owner-run work.
+
+## Clean Windows PC acceptance checks still required
+
+Use a Windows 10/11 account with no Python, Qt or developer tools installed and a plain
+user-writable extraction folder. Check the native starter, all private Qt/QML plugins and
+fonts, first start with no games, a path containing spaces and non-ASCII characters, and
+moving the extracted launcher to a second folder. Check both default data storage and an
+`OPENRECOMP_HOME` override, with preferences surviving relocation and a signed update.
+
+Use a controller alone to register a player's own T4 folder and its original release zip,
+then check play/build handoff through that install's core. Check every supported controller
+and language at 1080p and Windows 150% scaling, including the pre-Python startup failure
+message. Complete the host/join/check/start/log-collection/Back walk on two physical PCs.
+No real install was opened
+and no game was started while implementing these changes.
+
+On a private test release channel, exercise valid updates, a foreign project's zip, changed
+checksum/signature, wrong channel, a prerelease tag, an occupied install, failed startup and
+rollback. Verify that the previous launcher reopens, the rollback message appears and player
+settings/game installs remain intact. Windows process handles, file locks, antivirus and
+actual native executable behavior require these real-machine checks in addition to fakes.

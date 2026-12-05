@@ -73,13 +73,16 @@ class SecondPackagingAuditTests(unittest.TestCase):
             self.assemble(digest)
         self.assertEqual(checksum.read_text(encoding="ascii"), "keep existing artifact")
 
-    def test_owner_hand_check_is_part_of_the_exact_source_payload(self):
+    def test_owner_hand_check_stays_in_the_repository_not_in_the_zip(self):
+        # 0.1.9: the zip ships player pages only; HAND_CHECK.md is the owner's developer page.
         for name in package.SOURCE_FILES:
             path = self.root / "source" / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"{}" if name.endswith(".json") else b"inert launcher source")
+        (self.root / "source/docs/HAND_CHECK.md").write_bytes(b"owner hand check")
         selected = package.source_files(self.root / "source")
-        self.assertIn("docs/HAND_CHECK.md", selected)
+        self.assertNotIn("docs/HAND_CHECK.md", selected)
+        self.assertTrue((Path(__file__).resolve().parents[1] / "docs/HAND_CHECK.md").is_file())
 
 
 if __name__ == "__main__":

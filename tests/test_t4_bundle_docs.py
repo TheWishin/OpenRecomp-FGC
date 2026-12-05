@@ -27,8 +27,8 @@ class T4BundleDocsTests(unittest.TestCase):
         preparation = text.split("## Internet vorbereiten", 1)[1].split("## Controller walk", 1)[0]
         for phrase in ("Portfreigabe", "Tailscale", "Tailnet", "UDP", "7400",
                        "DS-Lite/CGNAT", "Firewall nicht abschalten",
-                       "Eingehende Regeln", "Check connection", "Start game",
-                       "Collect logs", "Dateipfad", "PowerShell-Vorpruefung",
+                       "Eingehende Regeln", "Run connection checks", "Start direct game",
+                       "Collect online logs", "Dateipfad", "PowerShell-Vorpruefung",
                        "UDP-Socket vor dem Spielstart", "freizugeben reicht deshalb nicht",
                        "Netzwerk beziehungsweise den Kollegen begrenzen"):
             with self.subTest(phrase=phrase):

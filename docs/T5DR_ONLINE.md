@@ -218,4 +218,4 @@ spectator startup/yield/stop, and replay recording and
 playback in the chosen folder. These checks need the maintainer's own installs
 and game data; unit and loopback tests cannot establish them.
 For a short initial review without login, search or game launch, use the German
-[20-minute pad check](HAND_CHECK.md). The checks above remain separate release gates.
+[20-minute pad check](https://github.com/TheWishin/OpenRecomp-FGC/blob/main/docs/HAND_CHECK.md). The checks above remain separate release gates.

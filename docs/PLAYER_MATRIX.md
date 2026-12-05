@@ -12,8 +12,16 @@ the candidate's source and portable runtime match a passing report.
 
 ```powershell
 python tools/player_matrix.py --launcher D:\or-matrix\candidate\OpenRecomp-FGC `
-    --config D:\or-matrix\inputs.json
+    --config D:\or-matrix\inputs.json --scratch D:\or-matrix\runs `
+    --heavy-lock-dir D:\or-matrix\locks
 ```
+
+`--scratch` and `--heavy-lock-dir` are required: the tool names no folder of its own.
+`--scratch` is where the run folders go (outside this checkout and every input).
+`--heavy-lock-dir` is the folder whose `HEAVY*.lock` files the run takes one per case:
+give the matrix its own empty folder when the whole run already holds the machine's heavy
+slot, and the shared folder only when other heavy jobs must wait for each case. `--timeout`
+is per case and defaults to 300 seconds (with 180, `fresh-t5dr` once timed out on a loaded PC).
 
 Keep the inputs file, reports and all run folders outside this public repository.
 The private JSON object accepts these fields:
@@ -75,9 +83,8 @@ successful build from elapsed time, a progress label alone or a started process.
 Skipped, missing-input and blocked cases prevent release, as do timeouts and errors.
 
 All homes, caches and temporary files go under a new timestamped run folder in
-`D:\or-matrix` (or explicit `--scratch`). Each case exclusively acquires one of the
-three `HEAVY*.lock` slots and releases it on completion or failure. Use
-`--heavy-lock-dir` on another coordination machine. Descendant processes run hidden,
+`--scratch`. Each case exclusively acquires one of the three `HEAVY*.lock` slots in
+`--heavy-lock-dir` and releases it on completion or failure. Descendant processes run hidden,
 muted, in the background and BelowNormal, contained in Windows kill-on-close jobs.
 Timeouts terminate the owned process tree. The runner does not change Windows
 settings or kill unrelated processes.
@@ -97,7 +104,7 @@ output and safety observations. These contain private local paths; never commit 
 Pass the report to the final packager:
 
 ```powershell
-python tools/make_release.py <release arguments> --matrix-report D:\or-matrix\run-<timestamp>\report.json
+python tools/make_release.py <release arguments> --matrix-report D:\or-matrix\runs\run-<timestamp>\report.json
 ```
 
 The packager rechecks all case evidence, commit, launcher source, full package and

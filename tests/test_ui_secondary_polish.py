@@ -186,6 +186,25 @@ class SecondaryCards(unittest.TestCase):
                             self.assertFalse(label.property("truncated"))
                             self.assertLessEqual(label.property("contentWidth"), label.width() + 1)
 
+    def test_a_disabled_footer_link_is_dimmed_like_a_disabled_button(self):
+        from tools.online_shots import scene, snapshot
+        self.nav = scene("t4", "disconnect_retry", "en")
+        self.backend.nav = self.nav
+        view = snapshot(self.nav)
+        footer = view["online"]["footer"]
+        self.assertGreaterEqual(len(footer), 2)
+        link = next(n for n, item in enumerate(footer) if not item.get("fieldId"))   # a plain link, not a field
+        footer[link] = dict(footer[link], disabled=True)
+        self.backend._v = view
+        self.backend.viewChanged.emit()
+        wait_pages(self.win)
+        spin(20)
+        opacity = {label.property("text"): label.parentItem().parentItem().opacity()
+                   for label in self.named("loginLinkLabel") if label.isVisible()}
+        self.assertEqual(opacity.pop(footer[link]["label"]), 0.45, opacity)
+        self.assertTrue(opacity)
+        self.assertEqual(set(opacity.values()), {1.0})                    # the other links stay as they were
+
     def test_recovery_native_fields_do_not_overlap_at_720_large_text(self):
         from PySide6.QtCore import QPointF
         from tools.online_shots import scene, snapshot

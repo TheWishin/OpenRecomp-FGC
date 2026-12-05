@@ -32,8 +32,9 @@ class T4LobbyEntry(unittest.TestCase):
         self.nav.screen = "hub"
         self.nav.sec["t4"] = "online"
 
-    def test_direct_connection_is_only_under_advanced_and_back_restores_lobby(self):
-        self.assertNotIn("mode_direct", [row.get("id") for row in self.nav.items()])
+    def test_direct_connection_is_on_the_card_and_under_advanced_and_back_restores_lobby(self):
+        card = next(row for row in self.nav.items() if row.get("id") == "mode_direct")
+        self.assertEqual((card["region"], card["label"]), ("login", "@t4.direct_advanced"))
         self.nav.sec["t4"] = "settings"
         direct = next(row for row in self.nav.items() if row.get("id") == "mode_direct")
         self.assertEqual(direct["settingsGroup"], "advanced")

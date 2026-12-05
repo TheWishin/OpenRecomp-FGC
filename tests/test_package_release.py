@@ -205,6 +205,12 @@ class PackageTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertTrue((root / name).is_file())
 
+    def test_tag2_ships_its_readiness_check_and_never_a_zip_installer(self):
+        # 0.1.9 (CD1): OpenRecomp only starts a TAG2 PC that is already on the PC; nothing of TAG2 is installed
+        self.assertIn("openrecomp/adapters/tag2_ready.py", package.SOURCE_FILES)
+        self.assertNotIn("openrecomp/adapters/tag2_install.py", package.SOURCE_FILES)
+        self.assertTrue((Path(__file__).parents[1] / "openrecomp" / "adapters" / "tag2_ready.py").is_file())
+
     def test_source_payload_is_exact_and_ships_player_update_guides(self):
         for name in package.SOURCE_FILES:
             data = b"{}" if name.endswith(".json") else b"fake launcher source"
