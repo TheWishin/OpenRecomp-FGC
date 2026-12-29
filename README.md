@@ -9,7 +9,7 @@
 the couch: designed for controller use, with mouse and keyboard support too. Physical-pad acceptance is still required. Button prompts follow the device you
 used last.
 
-**Release 0.1.9.** Download `OpenRecomp-v0.1.9.zip` or `OpenRecomp-FGC-Setup-0.1.9.exe` from
+**Release 0.1.10.** Download `OpenRecomp-v0.1.10.zip` or `OpenRecomp-FGC-Setup-0.1.10.exe` from
 https://github.com/TheWishin/OpenRecomp-FGC/releases. What is new: [CHANGELOG.md](https://github.com/TheWishin/OpenRecomp-FGC/blob/main/CHANGELOG.md).
 
 > OpenRecomp-FGC contains **no game data**: no ISO, no packages, no keys, no BIOS, no translated game code, no game art.
@@ -17,7 +17,7 @@ https://github.com/TheWishin/OpenRecomp-FGC/releases. What is new: [CHANGELOG.md
 
 ## Status
 
-Release 0.1.9. The launcher runs Tekken 5: Dark Resurrection (through an installed T5DR Online) and Tekken 4 (USA)
+Release 0.1.10. The launcher runs Tekken 5: Dark Resurrection (through an installed T5DR Online) and Tekken 4 (USA)
 and has a free slot for more. Online opens the same login and lobby screens as T5DR:
 guest or account login, player list, rooms, chat, quick match and challenges through a T4
 lobby server (Tekken 4) or the T5DR lobby (Tekken 5 DR). Ranked is available when the server enables it and requires an account;
@@ -56,7 +56,7 @@ players need Tekken 4 0.1.5-beta.
 
 ## Install
 
-1. Download `OpenRecomp-FGC-Setup-0.1.9.exe` (installs the launcher) or `OpenRecomp-v0.1.9.zip` from the Releases page.
+1. Download `OpenRecomp-FGC-Setup-0.1.10.exe` (installs the launcher) or `OpenRecomp-v0.1.10.zip` from the Releases page.
    Windows may warn once about an unsigned program.
 2. Setup: run it, then start **OpenRecomp-FGC** from the Start menu. Zip: extract **everything** into its own folder
    and open `OpenRecomp-FGC\run.cmd`. Do not run it from inside the zip viewer.
@@ -151,6 +151,23 @@ This source test bundle needs a real clean-PC build and two-PC acceptance.
 
 ## Controls
 
+For **two players on one PC**, open the game's **Pad bindings** page and choose
+**Players on this PC**: **One player**, **Keyboard + controller**, **Two on the keyboard**
+or **Two controllers**. For keyboard + controller, **Who is player 1?** swaps their sides.
+The choice saves the game's `controls.ini` at once; close the game before editing.
+Both Tekken 4 and Tekken 5: DR have separate keyboard tabs for P1 and P2, including
+when one is disabled. Select a tab to bind that player's keys.
+
+With **Two on the keyboard**, missing keys get separate direction and attack groups;
+the setup help shows the keys actually saved. Num Lock must be on for number-pad keys.
+Leaving this setup brings your previous keys back unless you edited them yourself.
+Replacing a **Custom** setup asks once; Custom restores its routing.
+**One player** keeps a second controller available as player 2 in local versus.
+Some keyboards cannot register all the keys two players hold at once.
+Online Tekken 4 always uses player 1's keyboard and controller.
+Tekken 5: DR offers **Online player**; changing a local setup returns it to **Automatic**.
+See [local players and online devices](docs/LOCAL_PLAYERS.md) for the choices and keys.
+
 | Pad | Keyboard | |
 |---|---|---|
 | D-pad, left stick | Arrow keys | Move |
@@ -162,13 +179,13 @@ This source test bundle needs a real clean-PC build and two-PC acceptance.
 | X | X | Secondary (show a replay's result, delete in the on-screen keyboard) |
 | View | G | Next game |
 
-Xbox-style pads go through XInput. A Windows joystick reader supports recognized Sony PlayStation controllers without
+Xbox-style pads go through XInput. Sony PlayStation controllers use read-only HID without
 a game install; an installed T5DR Online can also supply its HID reader. Real USB/Bluetooth acceptance remains required.
 Normal launcher navigation pauses while a game runs. During T4, hold View + Menu (Share + Options) on one controller
 for two seconds to stop the game and return to the launcher.
 
 **Pad bindings** (T5DR Online, when its installed launcher has the controls editor). One tab per connected controller
-and the keyboard (player shown, type detected: Xbox, PlayStation, other, keyboard); LT/RT (L2/R2, PgUp/PgDn) or the
+and two keyboard layouts (player shown, type detected: Xbox, PlayStation, other, keyboard); LT/RT (L2/R2, PgUp/PgDn) or the
 tabs switch. The game's actions are listed in Tekken notation -- 1 2 3 4, the combos (1+2, 3+4, 1+3, 2+4, 1+2+3+4
 and the others), Start, Select, the PS3 shoulder buttons, the four directions -- each with the controller's own
 button drawn next to it (`openrecomp/pad_glyphs.py`, `ui/PadGlyph.qml`: our own shapes). Confirm an action, then
@@ -183,9 +200,9 @@ Every change is the installed T5DR editor's own edit of `controls.ini`, so the f
 stays in the format the game reads.
 
 **Pad bindings of Tekken 4** (a T4 release with the pad-bindings runtime, PS2Recomp patch 99). The same page, editable:
-the keyboard and every XInput controller found are tabs (`openrecomp/adapters/t4_controls.py`; XInput and the keyboard are
+both keyboard players and every XInput controller found are tabs (`openrecomp/adapters/t4_controls.py`; XInput and the keyboard are
 read by `openrecomp/t4_pad_reader.py`, only while a button is captured or the input test runs). Each device plays as a
-player (Plays as: Automatic, P1, P2; the keyboard can be player 2), 1 2 3 4 are Square Triangle Cross Circle, and L1 R1 L2
+player (controllers: Plays as Automatic, P1, P2; keyboard routing: Players on this PC), 1 2 3 4 are Square Triangle Cross Circle, and L1 R1 L2
 R2 L3 R3 Start Select and the directions can be bound too. Presets: Default (the game's fixed layout), Tekken arcade 1-2-3-4
 (controller X Y RB RT, keyboard W A S D and U I J K) and, for the keyboard, Number pad. Esc cancels a keyboard capture, F11
 is the game window's. The page writes `controls.ini` in the game's save folder (`openrecomp/t4_controls_ini.py`: `[playerN]

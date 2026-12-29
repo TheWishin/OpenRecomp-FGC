@@ -409,6 +409,25 @@ class T5MatchTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "@online.client_missing"):
                 T5Match._online_make_driver(self.a, client, self.a._online_generation)
 
+    def test_driver_launch_keeps_player_two_device_online(self):
+        client = self.match()
+        self.a.m["adapter"] = "t5dr"
+        self.a.controls_set_online_player(1)
+        module = SimpleNamespace(
+            __file__=self.directory.name + "/lobby/t5lobby/match_driver.py",
+            MatchDriver=mock.Mock(), game_files=mock.Mock(return_value=[]))
+        with mock.patch("openrecomp.adapters.t5_match.importlib.import_module", return_value=module):
+            T5Match._online_make_driver(self.a, client, self.a._online_generation)
+        launch = module.MatchDriver.call_args.args[1]
+        self.a.start = mock.Mock()
+        self.a.game = object()
+        self.a._online_authorized = True
+        with mock.patch.object(self.a, "_online_game_check", return_value=""):
+            launch(dict(TEST="fake", T5_NET_PADPORT="1"))
+        env = self.a.start.call_args.kwargs["extra_env"]
+        self.assertEqual(env["T5_NET_PADPORT"], "2")
+        self.assertEqual(env["TEST"], "fake")
+
     def test_kick_closes_driver_without_relogin(self):
         client = self.match()
         self.start(client)

@@ -7,13 +7,13 @@ from tools import package_release as package
 
 ROOT = Path(__file__).resolve().parents[1]
 PLAYER_PAGES = ("INSTALLING.md", "GAME_SETUP.md", "UPDATES.md", "T4_ONLINE.md", "T5DR_ONLINE.md",
-                "T5DR_COEXISTENCE.md", "TAG2.md")
+                "T5DR_COEXISTENCE.md", "TAG2.md", "LOCAL_PLAYERS.md")
 DEVELOPER_PAGES = ("PACKAGING.md", "INSTALLER.md", "RELEASING.md", "RELEASE_KEYS.md", "HAND_CHECK.md",
-                   "ADD_A_GAME.md", "ADD_YOUR_GAME.md", "T4_FIRST_RUN.md")
+                   "ADD_A_GAME.md", "ADD_YOUR_GAME.md", "T4_FIRST_RUN.md", "LOCAL_PLAYERS_DEVELOPMENT.md")
 
 
 class ShippedDocs(unittest.TestCase):
-    def test_docs_group_is_exactly_the_seven_player_pages(self):
+    def test_docs_group_is_exactly_the_player_pages(self):
         self.assertEqual(sorted(package.SOURCE_GROUPS["docs"]), sorted(PLAYER_PAGES))
         shipped = {name for name in package.SOURCE_FILES if name.startswith("docs/")}
         self.assertEqual(shipped, {"docs/" + name for name in PLAYER_PAGES})

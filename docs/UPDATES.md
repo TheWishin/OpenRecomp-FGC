@@ -74,6 +74,12 @@ drive and starts the new launcher the way Setup's shortcut does
 confirms a healthy start after 15 seconds; a failed move, start or confirmation puts the old program back
 and starts it.
 
+Temporary server errors (HTTP 5xx), timeouts and interrupted connections get up to three download retries,
+after 5, 15 and 30 seconds. Cancel also stops the wait. Refused URLs, HTTP 4xx, wrong sizes and failed checksum
+or signature checks are not retried. The helper waits for a briefly busy installation and retries temporary
+Windows file locks before restoring the old version. Updates started by 0.1.8 or 0.1.9 still use that version's
+helper: if the old launcher restarts unchanged, try Update again. These helper fixes take effect once 0.1.10 is installed.
+
 After a confirmed update:
 
 * Setup installs (`OpenRecomp-install.txt` beside `OpenRecomp-FGC`): the record lists the new program's

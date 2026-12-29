@@ -29,6 +29,16 @@ def release(folder, tag, launcher_sub=False):
     return folder
 
 
+def real_shell_folder(test, value):
+    """These integration checks need an actual Windows user registry, absent in restricted test sessions."""
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, drill.SHELL_FOLDERS_KEY, 0, winreg.KEY_READ) as key:
+            return winreg.QueryValueEx(key, value)[0]
+    except (FileNotFoundError, PermissionError):
+        test.skipTest("Windows HKCU Shell Folders unavailable; real user-folder protection was not verified")
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -64,8 +74,9 @@ class ArgumentTests(Base):
             self.assertNotIn(word, text)
 
     def test_versions_in_order(self):
-        order = ["v0.1.6", "v0.1.8", "v0.1.9-rc1", "v0.1.9", "v0.1.10"]
-        self.assertEqual(sorted(order, key=drill.version_tuple), order)
+        order = ["v0.1.6", "v0.1.8", "v0.1.9-rc1", "v0.1.9", "v0.1.10-beta.2",
+                 "v0.1.10-beta.10", "v0.1.10-rc.1", "v0.1.10"]
+        self.assertEqual(sorted(reversed(order), key=drill.version_tuple), order)
 
     def test_release_folders(self):
         tag, files = drill.release_files(self.built)            # make_release.py's output: its launcher\ folder
@@ -115,6 +126,9 @@ class RefusalTests(Base):
                 self.assertTrue(self.refused(folders=[(name, self.work)]))
 
     def test_the_real_folders_come_from_windows_not_only_the_environment(self):
+        if os.name == "nt":
+            for value in drill.SHELL_FOLDER_VALUES.values():
+                real_shell_folder(self, value)
         found = drill.real_user_folders({"LOCALAPPDATA": str(self.root / "fake-local")})
         self.assertIn(("LocalAppData", (self.root / "fake-local").resolve()), found)
         if os.name == "nt":
@@ -142,9 +156,7 @@ class RefusalTests(Base):
     def test_the_real_folders_hold_when_the_environment_is_redirected(self):
         """A drill started with USERPROFILE / LOCALAPPDATA / APPDATA pointing elsewhere (the known folders then fail)
         still knows the real folders from HKCU's Shell Folders and refuses a work folder inside them."""
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, drill.SHELL_FOLDERS_KEY, 0, winreg.KEY_READ) as key:
-            real_local = winreg.QueryValueEx(key, "Local AppData")[0]
+        real_local = real_shell_folder(self, "Local AppData")
         probe = self.root / "probe-profile"
         env = {k: v for k, v in os.environ.items()}
         env.update(USERPROFILE=str(probe), HOME=str(probe), LOCALAPPDATA=str(probe / "AppData" / "Local"),
@@ -272,7 +284,13 @@ class ProcessTests(unittest.TestCase):
     def test_brackets_in_a_real_listing(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.assertEqual(drill.processes(Path(temp.name) / "a[b"), [])
+        try:
+            found = drill.processes(Path(temp.name) / "a[b")
+        except SystemExit as error:
+            if "HRESULT 0x80041003" not in str(error):
+                raise
+            self.skipTest("WMI process enumeration denied (0x80041003); real drill process guard was not verified")
+        self.assertEqual(found, [])
         self.assertEqual(drill.processes(Path(temp.name) / "b[1]"), [])
 
     def test_i3_kills_only_a_helper_found_inside_the_work_folder(self):

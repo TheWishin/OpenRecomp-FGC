@@ -13,6 +13,7 @@ adds a test public key; both are ignored for any other address.
 import ctypes
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -40,6 +41,7 @@ CONFIRM_AFTER_MS = 15000
 CONFIRM_WAIT = 120
 LOCK_OWNER = "owner.json"
 STALE_LOCK_AFTER = 900         # s: a lock without an owner record whose helper cannot be alive any more
+DOWNLOAD_RETRY_DELAYS = (5, 15, 30)
 CONFIRM_ENV = "OPENRECOMP_UPDATE_CONFIRM"
 TEST_ENV, TEST_KEY_ENV = "OPENRECOMP_RELEASES_TEST", "OPENRECOMP_RELEASES_TEST_KEY"
 MAX_ZIP = 1024 * 1024 * 1024
@@ -216,6 +218,39 @@ def _abort_on_cancel(cancel, response, done):
 
 
 def _download(url, channel, limit, destination=None, progress=None, cancel=None):
+    for attempt in range(len(DOWNLOAD_RETRY_DELAYS) + 1):
+        if cancel is not None and cancel.is_set():
+            raise UpdateCancelled()
+        try:
+            return _download_once(url, channel, limit, destination, progress, cancel)
+        except OSError as error:
+            if cancel is not None and cancel.is_set():
+                raise UpdateCancelled() from None
+            if attempt == len(DOWNLOAD_RETRY_DELAYS) or not _transient_download_error(error):
+                raise
+            delay = DOWNLOAD_RETRY_DELAYS[attempt]
+            notice = (f"Launcher download retry {attempt + 1}/{len(DOWNLOAD_RETRY_DELAYS)} "
+                      f"in {delay} s ({type(error).__name__}).")
+            logging.getLogger(__name__).warning(notice)
+            if __package__:
+                from .manifest import log_line
+                log_line(notice)
+            if cancel is not None:
+                if cancel.wait(delay):
+                    raise UpdateCancelled() from None
+            else:
+                time.sleep(delay)
+
+
+def _transient_download_error(error):
+    if isinstance(error, urllib.error.HTTPError):
+        return 500 <= error.code < 600
+    if isinstance(error, urllib.error.URLError):
+        return _transient_download_error(error.reason)
+    return isinstance(error, (TimeoutError, ConnectionError))
+
+
+def _download_once(url, channel, limit, destination=None, progress=None, cancel=None):
     """The body of url (bytes), or written to `destination` (returns its size). progress(done, total) per chunk;
     a cancel raises UpdateCancelled within a fraction of a second and removes a partly written destination."""
     size, chunks = 0, []
@@ -639,8 +674,8 @@ def stage_update(root, release, channel=None, progress=None, cancel=None):
     transaction = work / secrets.token_hex(12)
     transaction.mkdir()
     try:
-        sums = _download(release["sums_url"], channel, 65536)
-        signature = _download(release["sig_url"], channel, 4096)
+        sums = _download(release["sums_url"], channel, 65536, cancel=cancel)
+        signature = _download(release["sig_url"], channel, 4096, cancel=cancel)
         verify_signature(signature, sums, release, channel)
         expected = _signed_checksum(sums, release)
         if expected != release["digest"]:
@@ -948,6 +983,7 @@ def _install_processes(root):
     kernel.OpenProcess.restype = ctypes.c_void_p
     kernel.CloseHandle.argtypes = [ctypes.c_void_p]
     kernel.QueryFullProcessImageNameW.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_ulong)]
+    kernel.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
     found = []
     root = str(Path(root).resolve()).casefold() + os.sep
     for pid in pids[:size.value // ctypes.sizeof(ctypes.c_ulong)]:
@@ -959,6 +995,9 @@ def _install_processes(root):
         try:
             buffer, count = ctypes.create_unicode_buffer(32768), ctypes.c_ulong(32768)
             if not kernel.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(count)):
+                exit_code = ctypes.c_ulong()
+                if kernel.GetExitCodeProcess(handle, ctypes.byref(exit_code)) and exit_code.value != 259:
+                    continue  # A process may exit after EnumProcesses/OpenProcess.
                 raise UpdateError("Cannot inspect a running program file.")
             if buffer.value.casefold().startswith(root):
                 found.append(pid)
@@ -1033,18 +1072,39 @@ def _apply_plan(plan_path, *, wait, alive, processes, restart, move, sleep):
         args = plan.get("args") if isinstance(plan.get("args"), list) else []
         restart = lambda where, marker=None: _restart(where, marker, args)  # noqa: E731
     backup = transaction / "backup"
+
+    def idle():
+        while True:
+            try:
+                busy = alive(plan["pid"]) or processes(root)
+            except (OSError, UpdateError):
+                if time.monotonic() >= end:
+                    raise
+                busy = True  # An exiting process can disappear during inspection.
+            if not busy:
+                return
+            if time.monotonic() >= end:
+                raise UpdateError("The launcher installation is still in use.")
+            sleep(0.1)
+
+    def exchange(source, target):
+        for attempt in range(4):
+            try:
+                move(source, target)
+                return
+            except OSError as error:
+                if attempt == 3 or getattr(error, "winerror", None) not in (5, 32, 33):
+                    raise
+                sleep(0.25 * 2 ** attempt)
+
     try:
         _check_user_home(root)
         _manifest(staged, plan, configured_channel())
         end = time.monotonic() + wait
-        while alive(plan["pid"]) or processes(root):
-            if time.monotonic() >= end:
-                raise UpdateError("The launcher installation is still in use.")
-            sleep(0.1)
+        idle()
         _require_upgrade(root, plan)
         _verify_staged(staged, plan, configured_channel())
-        if processes(root):
-            raise UpdateError("The launcher installation became busy during update verification.")
+        idle()
         backup.mkdir()
     except Exception as failure:
         _write_result(transaction, "unchanged", plan["version"])
@@ -1060,11 +1120,11 @@ def _apply_plan(plan_path, *, wait, alive, processes, restart, move, sleep):
     try:
         for item in PROGRAM_ITEMS:
             if (root / item).exists():
-                move(root / item, backup / item)
+                exchange(root / item, backup / item)
                 old.append(item)
         for item in PROGRAM_ITEMS:
             if (staged / item).exists():
-                move(staged / item, root / item)
+                exchange(staged / item, root / item)
                 new.append(item)
         _manifest(root, plan, configured_channel())
         proc = restart(root, dict(path=str(marker), token=plan["token"]))
@@ -1096,12 +1156,12 @@ def _apply_plan(plan_path, *, wait, alive, processes, restart, move, sleep):
         # Keep a backup on any restoration failure; never destroy the only old copy.
         for item in reversed(new):
             try:
-                move(root / item, staged / item)
+                exchange(root / item, staged / item)
             except OSError as error:
                 problems.append(error)
         for item in reversed(old):
             try:
-                move(backup / item, root / item)
+                exchange(backup / item, root / item)
             except OSError as error:
                 problems.append(error)
         status = "recovery_required" if problems else "rolled_back"

@@ -33,6 +33,7 @@ from openrecomp.adapters.tag2 import Tag2
 from openrecomp.adapters.tag2_core import Call, Core, CoreError
 from openrecomp.nav import Game, Nav
 from test_nav import Fake, manifest
+from tag2_process import end_sleeper
 
 WINDOWS = os.name == "nt" and os.path.isfile(tag2_core.powershell())
 T4_TEXTS = ("@t4.installing", "@iso.checking")
@@ -475,7 +476,7 @@ class CoreClose(unittest.TestCase):
         except (OSError, ValueError):
             return
         if pid:
-            subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
+            end_sleeper(pid)
 
     def test_a_game_that_inherited_the_pipes_does_not_hold_close(self):
         """The host quits but a program it started (TAG2) inherited its stdout / stderr: close() returns at once

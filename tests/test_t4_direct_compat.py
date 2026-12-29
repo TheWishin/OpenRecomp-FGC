@@ -56,10 +56,19 @@ class OpenRecompDirectEnvironment:
     def __init__(self, case):
         self.case = case
 
-    def extra(self, role, address=""):
+    def extra(self, role, address="", online_player=None):
         with tempfile.TemporaryDirectory(dir=os.getcwd()) as folder, \
                 mock.patch.object(t4_online, "SHIPPED_SERVERS", os.path.join(os.devnull, "servers.json")):
             a = Subject(folder)
+            controls = Path(folder) / "controls.ini"
+            if online_player is not None:
+                from openrecomp.t4_controls_ini import Controls
+                model = Controls(str(controls))
+                model.set_local_setup("controller_keyboard")
+                model.save()
+                before = controls.read_bytes()
+                a.m["adapter"] = "t4"
+                a.controls_set_online_player(online_player)
             a.online_action("mode_direct")
             a.online_action(role)
             if address:
@@ -75,10 +84,12 @@ class OpenRecompDirectEnvironment:
                 a.online_action("start_match")
                 a.online_poll()
             self.case.assertEqual(len(a.starts), 1, "the direct start did not reach the game start")
+            if online_player is not None:
+                self.case.assertEqual(controls.read_bytes(), before, "online selection changed offline routing")
             return dict(a.starts[0])
 
-    def launched(self, role, address=""):
-        extra = self.extra(role, address)
+    def launched(self, role, address="", online_player=None):
+        extra = self.extra(role, address, online_player=online_player)
         core = FakeCore()
         with mock.patch("openrecomp.adapters.t4.save_config"), mock.patch("openrecomp.adapters.t4.threading.Thread"), \
                 mock.patch.object(core, "game_env", return_value=dict(STRAY)):
@@ -194,6 +205,13 @@ class T4DirectEnvironment(unittest.TestCase):
 
     def test_port_is_the_tekken_4_launchers(self):
         self.assertEqual(t4_online.T4Direct.direct_port, 7400)
+
+    def test_old_local_player_choice_is_not_sent_for_either_direct_role(self):
+        for role, address in (("host", ""), ("join", "127.0.0.1")):
+            with self.subTest(role=role):
+                extra, env = self.direct.launched(role, address, online_player=1)
+                self.assertNotIn("TEKKEN4_NET_PAD", extra)
+                self.assertNotIn("TEKKEN4_NET_PAD", env)
 
     def test_source_test_builds_turn_start_at_vs_off(self):
         """Known, left as it is: only a source-test build differs from the Tekken 4 launcher's default."""

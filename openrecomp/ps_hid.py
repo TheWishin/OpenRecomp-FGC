@@ -372,6 +372,8 @@ class _Win32Reader:
         return out
 
     def close(self):
+        if not self.h:
+            return
         k = self.api.k32
         if self.pending:
             k.CancelIoEx(self.h, ctypes.byref(self.ov))
@@ -379,7 +381,17 @@ class _Win32Reader:
             k.GetOverlappedResult(self.h, ctypes.byref(self.ov), ctypes.byref(got), True)
             self.pending = False
         k.CloseHandle(self.h)
+        self.h = None
         k.CloseHandle(self.ov.hEvent)
+        self.ov.hEvent = None
+
+    def __del__(self):
+        # ReadFile retains these ctypes buffers until its overlapped request completes, even after the page closes.
+        # Cancel and reap it before Python releases the buffers or a later report can write into freed memory.
+        try:
+            self.close()
+        except (AttributeError, OSError):
+            pass
 
 
 class FakeHid:

@@ -21,9 +21,12 @@ unless the address is this PC (127.0.0.1 / localhost / [::1]).
 """
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
+import stat
+import tempfile
 import threading
 import time
 import urllib.error
@@ -42,6 +45,7 @@ MAX_ZIP = 1_000_000_000
 MAX_UNPACKED = 3_000_000_000
 MAX_FILES = 100_000
 TIMEOUT = 20
+DOWNLOAD_RETRY_DELAYS = (5, 15, 30)
 MARKER = "openrecomp-release.json"          # written into an install this launcher made or updated
 RE_VERSION = re.compile(r"^[vV]?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*))?$")
 RE_BAD = re.compile(r'[<>:"|?*\x00-\x1f\\]')
@@ -356,6 +360,42 @@ def _abort_on_cancel(cancel, response, done):
 def download(src, url, dest, *, limit, expect=None, opener=None, progress=None, cancel=None):
     """Stream url to dest; returns its SHA-256. A cancel stops it within a fraction of a second (even in a read
     that waits for the server) and removes the partial file."""
+    try:
+        for attempt in range(len(DOWNLOAD_RETRY_DELAYS) + 1):
+            if cancel is not None and cancel.is_set():
+                raise ReleaseError("@setup.cancelled")
+            try:
+                return _download_once(src, url, dest, limit=limit, expect=expect,
+                                      opener=opener, progress=progress, cancel=cancel)
+            except OSError as error:
+                if cancel is not None and cancel.is_set():
+                    raise ReleaseError("@setup.cancelled") from None
+                if attempt == len(DOWNLOAD_RETRY_DELAYS) or not _transient_download_error(error):
+                    raise
+                delay = DOWNLOAD_RETRY_DELAYS[attempt]
+                notice = (f"Game download retry {attempt + 1}/{len(DOWNLOAD_RETRY_DELAYS)} "
+                          f"in {delay} s ({type(error).__name__}).")
+                logging.getLogger(__name__).warning("%s", notice)
+                from .manifest import log_line
+                log_line(notice)
+                if cancel is not None:
+                    if cancel.wait(delay):
+                        raise ReleaseError("@setup.cancelled") from None
+                else:
+                    time.sleep(delay)
+    except (OSError, ValueError) as error:
+        raise ReleaseError("@setup.err_network", str(error)) from None
+
+
+def _transient_download_error(error):
+    if isinstance(error, urllib.error.HTTPError):
+        return 500 <= error.code < 600
+    if isinstance(error, urllib.error.URLError):
+        return _transient_download_error(error.reason)
+    return isinstance(error, (TimeoutError, ConnectionError))
+
+
+def _download_once(src, url, dest, *, limit, expect=None, opener=None, progress=None, cancel=None):
     opener = opener or open_url
     h, n, tmp = hashlib.sha256(), 0, dest + ".part"
     done = threading.Event()
@@ -387,12 +427,9 @@ def download(src, url, dest, *, limit, expect=None, opener=None, progress=None, 
         if expect and n != expect:
             raise ReleaseError("@setup.err_network", f"stopped at {n} of {expect} bytes")
         os.replace(tmp, dest)
-    except ReleaseError:
+    except (ReleaseError, OSError, ValueError):
         _remove(tmp)
         raise
-    except (OSError, ValueError) as e:
-        _remove(tmp)
-        raise ReleaseError("@setup.err_network", str(e)) from None
     finally:
         done.set()
     return h.hexdigest()
@@ -640,7 +677,7 @@ def _write_json(path, data):
 
 # ------------------------------------------------------------------------------------------------ installs
 def installed_version(game, root):
-    """The version of an install: T5DR's release.json, else our marker (T4 sources have no release.json)."""
+    """The version of an install: T5DR's release.json, our marker, or an unmarked T4 release folder."""
     if not root:
         return ""
     if game == "t5dr":
@@ -648,7 +685,17 @@ def installed_version(game, root):
         if info and version_key(info.get("version")):
             return str(info["version"])
     marker = _read_json(os.path.join(root, MARKER))
-    return str(marker.get("version") or "") if marker and marker.get("game") == game else ""
+    if marker and marker.get("game") == game:
+        return str(marker.get("version") or "")
+    if (game == "t4" and not os.path.exists(os.path.join(root, ".git"))
+            and all(os.path.isfile(os.path.join(root, *m.split("/"))) for m in SOURCES[game].markers)):
+        try:
+            info = _read_json(os.path.join(root, "release.json"))
+            if info and version_key(info.get("version")):
+                return str(info["version"])
+        except (ValueError, RecursionError):
+            pass
+    return ""
 
 
 def unknown_version_updatable(game, root):
@@ -1020,6 +1067,50 @@ def t5dr_build_code(root):
     return stamp.get("code_id") if stamp else None
 
 
+def _keep_t4_launcher_settings(root):
+    """Older T4 bundles kept these inside the launcher folder that an update exchanges."""
+    old = os.path.join(root, "launcher", "settings.json")
+    target = os.path.join(root, "settings.json")
+    tmp = None
+    try:
+        for folder in (root, os.path.dirname(old)):
+            try:
+                info = os.lstat(folder)
+            except FileNotFoundError:
+                return
+            if not stat.S_ISDIR(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                return
+        try:
+            info = os.lstat(old)
+        except FileNotFoundError:
+            return
+        if not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            return
+        try:
+            current = os.lstat(target)
+        except FileNotFoundError:
+            current = None
+        if current and (not stat.S_ISREG(current.st_mode)
+                        or getattr(current, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                        or current.st_mtime_ns >= info.st_mtime_ns):
+            return
+        if info.st_size > 1_000_000:
+            raise ValueError("settings exceed 1 MB")
+        with open(old, "rb") as f:
+            data = f.read(1_000_001)
+        if len(data) > 1_000_000 or not isinstance(json.loads(data), dict):
+            raise ValueError("settings are not a JSON object within 1 MB")
+        fd, tmp = tempfile.mkstemp(prefix=".openrecomp-settings-", suffix=".tmp", dir=root)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.replace(tmp, target)
+    except (OSError, ValueError, RecursionError) as e:
+        logging.getLogger(__name__).warning("Could not keep T4 launcher settings (%s)", type(e).__name__)
+    finally:
+        if tmp:
+            _remove(tmp)
+
+
 def update_in_place(game, offer, root, *, opener=None, progress=None, cancel=None, keys=None, reinstall=False):
     """Download, verify and exchange the program files of root. Returns dict(version, rebuild: True/False/None)."""
     src = SOURCES[game]
@@ -1057,6 +1148,8 @@ def update_in_place(game, offer, root, *, opener=None, progress=None, cancel=Non
         new_digest = tree_digest(new, names) if game == "t4" else None
         if cancel is not None and cancel.is_set():
             raise ReleaseError("@setup.cancelled")      # last moment to stop: nothing of root has moved yet
+        if game == "t4":
+            _keep_t4_launcher_settings(root)
         if progress:
             progress("swap", 0, 0)
         backup = os.path.join(stage, "backup")

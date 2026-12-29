@@ -15,6 +15,8 @@ def t4_install(parent, name="T4", version="0.1.3", ours=False):
     root = os.path.join(parent, name)
     os.makedirs(os.path.join(root, "launcher"), exist_ok=True)
     open(os.path.join(root, "launcher", "t4core.py"), "w").close()
+    os.makedirs(os.path.join(root, "tools"), exist_ok=True)
+    open(os.path.join(root, "tools", "build_game.ps1"), "w").close()
     with open(os.path.join(root, "release.json"), "w", encoding="utf-8") as f:
         json.dump(dict(version=version), f)
     if ours:

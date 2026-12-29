@@ -6,9 +6,9 @@ layout the launcher's updater installs ([UPDATES.md](UPDATES.md)). The native-st
 after the bundle section (`package_release.py` without `--scan-only`, `OpenRecomp.exe` + `python/`) is a
 separate, unused path: its zip is not an update the launcher accepts.
 
-**Docs in the zip** (`SOURCE_GROUPS["docs"]` of `tools/package_release.py`): only the seven player pages
+**Docs in the zip** (`SOURCE_GROUPS["docs"]` of `tools/package_release.py`): only the eight player pages
 `INSTALLING.md`, `GAME_SETUP.md`, `UPDATES.md`, `T4_ONLINE.md`, `T5DR_ONLINE.md`, `T5DR_COEXISTENCE.md` and
-`TAG2.md`. Developer pages, this one included (`PACKAGING.md`, `INSTALLER.md`, `RELEASING.md`,
+`TAG2.md` and `LOCAL_PLAYERS.md`. Developer pages, this one included (`PACKAGING.md`, `INSTALLER.md`, `RELEASING.md`,
 `RELEASE_KEYS.md`, `HAND_CHECK.md`, `ADD_A_GAME.md`, `ADD_YOUR_GAME.md`, `T4_FIRST_RUN.md` and the rest of
 `docs/`), stay in the repository only; a shipped page links to them with a full repository URL.
 

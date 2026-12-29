@@ -175,6 +175,7 @@ class T5Match(Online):
                     raise SearchRefused(problem)
                 if t5_features.enabled(self):
                     env = dict(env, **t5_netext.launch_env(self))
+                env = dict(env, **self.controls_online_env())
                 self.start(extra_env=env)
                 return self.game
 

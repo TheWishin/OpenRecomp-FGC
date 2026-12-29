@@ -278,6 +278,17 @@ class T4OnlineTests(unittest.TestCase):
                 self.a.core.source_only = source
                 self.assertEqual(self.a._online_game_env(ticket())["TEKKEN4_NET_AUTO_VS"], "1")
 
+    def test_online_never_sends_the_old_local_player_choice_as_host_pad_index(self):
+        self.a.m["adapter"] = "t4"
+        self.a.controls_set_online_player(1)
+        for role in ("host", "join"):
+            with self.subTest(role=role):
+                env = self.a._online_game_env(ticket(role))
+                self.assertNotIn("TEKKEN4_NET_PAD", env)
+                self.assertIn("TEKKEN4_NET", env)
+        self.a.controls_set_online_player(0)
+        self.assertNotIn("TEKKEN4_NET_PAD", self.a._online_game_env(ticket()))
+
     def test_casual_rematch_is_offered_by_server_and_authorized_once_by_player(self):
         client = self.playing()
         client.rematch = mock.Mock()

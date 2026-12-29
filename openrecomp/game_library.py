@@ -16,6 +16,44 @@ MANIFEST_NAME = "openrecomp-game.json"
 MAX_RELEASE_METADATA = 256 * 1024
 
 
+def local_game_folder(source, games):
+    """Recognize a known game's folder without importing or running anything from it."""
+    if not isinstance(source, str) or not source.strip() or not os.path.isdir(source):
+        return None
+    source = os.path.realpath(os.path.abspath(source))
+    manifests = [game.m for game in games]
+    builtins, _problems = mf.load_all([mf.BUILTIN_DIR])
+    present = {m["id"] for m in manifests}
+    manifests.extend(m for m in builtins if m["id"] not in present)
+    matches = []
+    for m in manifests:
+        kind = m.get("adapter")
+        try:
+            if kind == "t5dr":
+                from .adapters.t5dr import root_candidates
+                roots = [root for root in root_candidates(source)
+                         if root == source or os.path.dirname(root) == source]
+            elif kind == "t4":
+                from .adapters.t4_install import root_candidates
+                roots = root_candidates(source)
+            elif m.get("schema_version") == 2 and m.get("builtin"):
+                from .adapters.manifest_game import detect_files, is_install
+                detect = detect_files(m)
+                roots = [source] if is_install(source, detect) else []
+                if not roots:
+                    with os.scandir(source) as entries:
+                        roots = [entry.path for entry in entries
+                                 if entry.is_dir() and is_install(entry.path, detect)]
+            else:
+                continue
+        except OSError:
+            continue
+        matches.extend((m, os.path.realpath(root)) for root in roots)
+    direct = [match for match in matches if os.path.normcase(match[1]) == os.path.normcase(source)]
+    matches = direct or matches
+    return matches[0] if len(matches) == 1 else None
+
+
 class LibraryError(mf.ManifestError):
     pass
 

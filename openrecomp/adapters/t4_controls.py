@@ -2,8 +2,8 @@
 presets. It edits controls.ini in the game's save folder, which the T4 runtime reads (PS2Recomp patch
 99-ps2xRuntime-pad-bindings; format and model: openrecomp/t4_controls_ini.py). The game has to be closed while editing.
 
-Rows are devices, like the page's other games: the keyboard, and one row per XInput pad found. Which player a device plays
-as is stored in the file (`device =` lines) and chosen with the page's "Plays as" setting; the bindings of a device are the
+Rows are devices, like the page's other games: a keyboard layout for each player, and one row per XInput pad found.
+Which player a pad plays as is stored in the file (`device =` lines) and chosen with the page's "Plays as" setting; its
 bindings of the player it plays. DirectInput pads (DualShock without DS4Windows/Steam, generic pads) keep the game's fixed
 layout and have no row.
 
@@ -11,6 +11,7 @@ Tekken 4 on the PS2: 1 = left punch = Square, 2 = right punch = Triangle, 3 = le
 """
 import os
 import time
+import shutil
 
 from .. import pad_glyphs, t4_controls_ini as ini
 from ..t4_pad_reader import Reader, pad_name
@@ -47,8 +48,34 @@ class T4Controls:
             reader = self._t4c_reader()
             session = dict(model=ini.Controls.load(self._t4c_path()), reader=reader, slots=set(reader.step()),
                            pending=None, state=dict(state="idle"), active=True)
+            try:
+                with open(self._t4c_path() + ".bak", encoding="utf-8", errors="replace", newline="") as stream:
+                    session["confirmed_custom"] = stream.read() == session["model"]._source_text
+            except OSError:
+                session["confirmed_custom"] = False
             self._t4c_session = session
+            session["stamp"] = self._t4c_stamp()
+        else:
+            stamp = self._t4c_stamp()
+            if stamp is not None and stamp != session.get("stamp"):
+                try:
+                    with open(self._t4c_path(), encoding="utf-8", errors="replace", newline="") as stream:
+                        model = ini.Controls(self._t4c_path()).parse(stream.read())
+                except FileNotFoundError:
+                    model = ini.Controls(self._t4c_path())
+                except OSError:
+                    return session
+                session["model"], session["stamp"] = model, stamp
         return session
+
+    def _t4c_stamp(self):
+        try:
+            stat = os.stat(self._t4c_path())
+            return stat.st_size, stat.st_mtime_ns
+        except FileNotFoundError:
+            return (0, 0)
+        except OSError:
+            return None
 
     # ---------------------------------------------------------------- what the page shows
     def _t4c_label(self, slot):
@@ -65,8 +92,8 @@ class T4Controls:
     def _t4c_device(self, session, pad_id):
         """(kind, player or None, XInput slot or None) of a row; RuntimeError("@controls.disconnected") if it is gone."""
         model = session["model"]
-        if pad_id == ini.KEYBOARD_ID:
-            return ini.KIND_KEYS, model.keyboard_player(), None
+        if pad_id in (ini.KEYBOARD_ID, ini.KEYBOARD2_ID):
+            return ini.KIND_KEYS, (0 if pad_id == ini.KEYBOARD_ID else 1), None
         if isinstance(pad_id, str) and pad_id.startswith(PLAYER_PAD_ID) and pad_id[len(PLAYER_PAD_ID):] in ("1", "2"):
             player = int(pad_id[len(PLAYER_PAD_ID):]) - 1       # a player whose pad is not plugged in: editable, not live
             if player not in model.resolve(session["slots"]).values():
@@ -92,7 +119,7 @@ class T4Controls:
                               glyphs=[pad_glyphs.glyph(dtype, s) for s in sources],
                               text=" / ".join(pad_glyphs.glyph_text(dtype, s) for s in sources)))
         if kind == ini.KIND_KEYS:
-            pinned = None if (model.players[0].keyboard and not model.players[1].keyboard) else model.keyboard_player()
+            pinned = player
         else:
             pinned = model.pinned_player(slot)
         return dict(id=pad_id, name=name, port=-1 if player is None else player, kind=device_kind, type=dtype,
@@ -101,14 +128,17 @@ class T4Controls:
                     slots=slots, disabled=player is None,
                     features=dict(test=slot is not None or kind == ini.KIND_KEYS, clear=True, reset=True, presets=True,
                                   options=False,
-                                  player=(slot is not None and slot < 4) or kind == ini.KIND_KEYS),
+                                  player=slot is not None and slot < 4),
                     presets=ini.presets_for(kind), preset=model.current_preset(shown, kind), player=pinned)
 
     def controls(self):
         session = self._t4c_open()
         model, slots = session["model"], session["slots"]
         resolved = model.resolve(slots)
-        rows = [self._t4c_row(session, ini.KEYBOARD_ID, ini.KIND_KEYS, model.keyboard_player(), "@controls.t4_keyboard")]
+        rows = [self._t4c_row(session, pad_id, ini.KIND_KEYS, player, "@controls.t4_keyboard")
+                for player, pad_id in enumerate((ini.KEYBOARD_ID, ini.KEYBOARD2_ID))]
+        for row in rows:
+            row["active"] = model.players[row["port"]].keyboard
         for slot in sorted(slots):
             rows.append(self._t4c_row(session, ini.PAD_ID + str(slot), ini.KIND_PAD, resolved.get(slot),
                                       getattr(session["reader"], "name", pad_name)(slot),
@@ -124,6 +154,36 @@ class T4Controls:
             rows.append(row)
         rows.sort(key=lambda r: r["port"] if r["port"] >= 0 else 9)     # P1's tabs, then P2's (stable)
         return rows
+
+    def controls_local_setup(self):
+        self.controls_online_selection()       # discard the obsolete online-player choice from earlier versions
+        session = self._t4c_open()
+        model = session["model"]
+        used = [{source for sources in model.effective(p, ini.KIND_KEYS).values() for source in sources} for p in range(2)]
+        return dict(mode=model.local_setup(), online_hint="@controls.local.online_t4",
+                    custom_available=model.custom_available(),
+                    confirm_custom=model.local_setup() == "custom" and not model.custom_available()
+                    and not session.get("confirmed_custom"),
+                    keyboard_overlap=all(p.keyboard for p in model.players) and bool(used[0] & used[1]),
+                    keys_help={"p%d_%s" % (p + 1, group): " ".join(
+                        "/".join(model.plain_sources(p, ini.KIND_KEYS, slot)) or "—" for slot in slots)
+                        for p in range(2) for group, slots in (("directions", ("UP", "LEFT", "DOWN", "RIGHT")),
+                                                                  ("attacks", ("1", "2", "3", "4")))})
+
+    def controls_set_local_setup(self, mode, confirmed=False):
+        if self.running():
+            raise RuntimeError("@controls.running")
+        session = self._t4c_open()
+        if session["model"].local_setup() == "custom" and not session["model"].custom_available() and mode != "custom":
+            if not confirmed and not session.get("confirmed_custom"):
+                raise RuntimeError("@controls.local.replace_custom")
+            path = self._t4c_path()
+            if os.path.isfile(path) and not os.path.exists(path + ".bak"):
+                shutil.copyfile(path, path + ".bak")
+            session["confirmed_custom"] = True
+        self.cancel_binding()
+        self._t4c_write(session, lambda model: model.set_local_setup(mode))
+        return True
 
     # ---------------------------------------------------------------- the live strip and the input test
     def _t4c_held(self, session, kind, slot):
@@ -316,6 +376,8 @@ class T4Controls:
         try:
             change(session["model"])
             session["model"].save()
+            session["model"] = ini.Controls(self._t4c_path()).parse(session["model"].text())
+            session["stamp"] = self._t4c_stamp()
         except Exception:
             session["model"] = ini.Controls.load(self._t4c_path())
             self.cancel_binding()
@@ -334,6 +396,16 @@ class T4Controls:
     def reset_controls(self, pad_id):
         session, kind, player, _slot = self._t4c_editable(pad_id)
         self._t4c_write(session, lambda model: model.reset(player, kind))
+        if kind == ini.KIND_KEYS:
+            session["reset_keyboard_player"] = player
+
+    def controls_fix_keyboard_overlap(self):
+        if self.running():
+            raise RuntimeError("@controls.running")
+        session = self._t4c_open()
+        player = session.get("reset_keyboard_player", 1)
+        self._t4c_write(session, lambda model: model._local_keys((0, 1), generate=player))
+        return True
 
     def apply_preset(self, pad_id, preset_id):
         session, kind, player, _slot = self._t4c_editable(pad_id)
@@ -347,7 +419,9 @@ class T4Controls:
         if port not in (None, 0, 1):
             raise ValueError("@controls.unsupported")
         if kind == ini.KIND_KEYS:
-            self._t4c_write(session, lambda model: model.assign_keyboard(port))
+            # Keyboard rows identify a player's own bindings; the local setup chooses which are enabled.
+            if port != _player:
+                raise ValueError("@controls.unsupported")
         else:
             self._t4c_write(session, lambda model: model.assign_pad(slot, port))
 

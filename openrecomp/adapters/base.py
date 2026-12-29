@@ -41,6 +41,8 @@ class Adapter:
         self.m = manifest
         self.config = config if config is not None else {}
         self.problem = ""
+        if self.m.get("adapter") == "t4":
+            self.controls_online_selection()
 
     # ---------------------------------------------------------------- state
     def found(self):
@@ -139,6 +141,56 @@ class Adapter:
     # ---------------------------------------------------------------- controls: optional per-pad bindings
     def controls_supported(self):
         return False
+
+    def controls_local_setup(self):
+        """Optional local routing snapshot: mode, online_player (zero-based), online_hint."""
+        return {}
+
+    def controls_set_local_setup(self, mode, confirmed=False):
+        raise RuntimeError("@controls.unsupported")
+
+    def controls_fix_keyboard_overlap(self):
+        raise RuntimeError("@controls.unsupported")
+
+    def controls_online_selection(self):
+        players = self.config.get("controls_online_player")
+        if self.m.get("adapter") == "t4":
+            if isinstance(players, dict) and self.m["id"] in players:
+                players.pop(self.m["id"])
+                self.config_dirty = True
+            return None
+        player = players.get(self.m["id"]) if isinstance(players, dict) else None
+        return player if type(player) is int and player in (0, 1) else None
+
+    def controls_online_player(self):
+        return self.controls_online_selection() or 0
+
+    def controls_set_online_player(self, player):
+        if self.running():
+            raise RuntimeError("@controls.running")
+        if player is not None and (type(player) is not int or player not in (0, 1)):
+            raise RuntimeError("@controls.unsupported")
+        if self.m.get("adapter") == "t4":
+            self.controls_online_selection()
+            return True
+        players = self.config.get("controls_online_player")
+        players = dict(players) if isinstance(players, dict) else {}
+        if player is None:
+            players.pop(self.m["id"], None)
+        else:
+            players[self.m["id"]] = player
+        self.config["controls_online_player"] = players
+        self.config_dirty = True
+        return True
+
+    def controls_online_env(self):
+        """Only an explicit local-device choice replaces the game's online input rule."""
+        player = self.controls_online_selection()
+        if player is None:
+            return {}
+        if self.m.get("adapter") == "t5dr":
+            return {"T5_NET_PADPORT": str(player + 1)}
+        return {}
 
     def controls(self):
         """[dict(id, label, port, slots=[dict(id, label, value)])].

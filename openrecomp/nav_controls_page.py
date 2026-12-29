@@ -57,7 +57,8 @@ class ControlsPage:
     def _ctl_tab_label(pad):
         port = pad.get("port", -1)
         player = i18n.message("controls.player_short", n=port + 1) if port >= 0 else "@controls.no_player"
-        return i18n.message("controls.tab", player=player, name=ControlsPage._ctl_name(pad))
+        label = i18n.message("controls.tab", player=player, name=ControlsPage._ctl_name(pad))
+        return i18n.message("controls.tab_inactive", tab=label) if pad.get("active") is False else label
 
     @staticmethod
     def _ctl_name(pad):
@@ -66,21 +67,87 @@ class ControlsPage:
         return name if isinstance(name, str) and name.startswith("@") else i18n.literal(name)
 
     # ---------------------------------------------------------------- the rows
+    def _ctl_local_items(self, g, setup):
+        if not setup:
+            return []
+        mode = setup.get("mode", "custom")
+        mixed = mode in ("keyboard_controller", "controller_keyboard")
+        current = "mixed" if mixed else mode
+        options = [("one", "@controls.local.one"), ("mixed", "@controls.local.mixed"),
+                   ("two_keyboards", "@controls.local.keyboards"), ("two_controllers", "@controls.local.controllers")]
+        if mode == "custom" or setup.get("custom_available"):
+            options.append(("custom", "@controls.local.custom"))
+        def choose(value):
+            self._ctl_choose_setup(g, value)
+        detail = dict(kicker="@section.controls", title="@controls.local.title", lead="@controls.local.help", rows=[])
+        out = [dict(kind="cycler", id="ctl:local", label="@controls.local.title", ctl="setting",
+                    value=dict(options).get(current, "@controls.local.custom"), options=options, current=current,
+                    set=choose, hint="@controls.local.help", detail=detail)]
+        if mixed:
+            players = [("keyboard_controller", "@controls.local.keyboard"),
+                       ("controller_keyboard", "@controls.local.controller")]
+            out.append(dict(kind="cycler", id="ctl:local_player1", label="@controls.local.player1", ctl="setting",
+                            value=dict(players)[mode], options=players, current=mode,
+                            set=lambda value: self._ctl_write(g, "controls_set_local_setup", value),
+                            hint="@controls.local.swap_help", detail=dict(kicker="@section.controls",
+                                title="@controls.local.player1", lead="@controls.local.swap_help", rows=[])))
+        if "online_player" in setup and (mode != "one" or setup["online_player"] is not None):
+            players = [(None, "@controls.player.auto")] + [(p, i18n.message("controls.player_short", n=p + 1))
+                                                         for p in range(PLAYERS)]
+            current = setup["online_player"]
+            out.append(dict(kind="cycler", id="ctl:online_player", label="@controls.local.online", ctl="setting",
+                            value=dict(players).get(current, "@controls.local.custom"), options=players, current=current,
+                            set=lambda value: self._ctl_write(g, "controls_set_online_player", value),
+                            hint="@controls.local.online_help", detail=dict(kicker="@section.controls",
+                                title="@controls.local.online", lead="@controls.local.online_help", rows=[])))
+        return out
+
+    def _ctl_choose_setup(self, g, value, step=1, confirmed=False):
+        if self._dry(i18n.message("dry_change", name="@controls.local.title")):
+            return
+        setup = g.a.controls_local_setup()
+        if setup.get("confirm_custom") and value != "custom" and not confirmed:
+            self.ctl_setup_pending = (g, value, step)
+            self._ask("controls_replace_custom")
+            return
+        choices = [choice for choice, _label in self._ctl_local_items(g, setup)[0]["options"]]
+        skipped = False
+        for _ in choices:
+            mode = "keyboard_controller" if value == "mixed" else value
+            try:
+                if confirmed:
+                    g.a.controls_set_local_setup(mode, confirmed=True)
+                else:
+                    g.a.controls_set_local_setup(mode)
+            except RuntimeError as error:
+                if str(error) != "@controls.keyboard_overlap":
+                    self.say(i18n.error_message(error), 12)
+                    return
+                skipped = True
+                value = choices[(choices.index(value) + step) % len(choices)]
+                continue
+            if self.on_adapter_config:
+                self.on_adapter_config()
+            self.say("@controls.local.skipped" if skipped else "@controls.saved")
+            return
+        self.say("@controls.keyboard_overlap")
+
     def _items_controls(self, g):
         if self.controls_game and self.controls_game is not g:
             self.controls_game.a.controls_close()
         self.controls_game = g
+        setup = g.a.controls_local_setup()
+        out = self._ctl_local_items(g, setup)
         pads = self._ctl_pads(g)
         pad = self._ctl_pad(g, pads)
         if pad is None:
             hint = i18n.message("controls.hint", clear=self.glyph("x")["text"])
-            return [dict(kind="action", id="none", label="@controls.empty", hint=hint,
-                         detail=dict(kicker="@section.controls", title="@controls.empty", lead=hint, rows=[]))]
+            return out + [dict(kind="action", id="none", label="@controls.empty", hint=hint,
+                               detail=dict(kicker="@section.controls", title="@controls.empty", lead=hint, rows=[]))]
         features = pad.get("features") or {}
         disabled = bool(pad.get("disabled"))
         kicker = self._ctl_name(pad)
         fixed = bool(pad.get("fixed"))     # the game's buttons cannot be changed (Tekken 4): shown, never bound
-        out = []
         if len(pads) > 1:
             out.append(dict(kind="cycler", id="ctl:device", local=True, label="@controls.device", ctl="setting",
                             value=self._ctl_tab_label(pad), options=[(p["id"], self._ctl_tab_label(p)) for p in pads],
@@ -136,6 +203,9 @@ class ControlsPage:
             out.append(dict(kind="heading", label=label, ctlGroup=group))
             for slot in mine:
                 out.append(self._ctl_slot_item(g, pad, slot, kicker, disabled or fixed, features, fixed))
+        self.focus.setdefault(g.id + ":controls", next((i for i, row in enumerate(out)
+            if row.get("id") not in ("ctl:local", "ctl:local_player1", "ctl:online_player")
+            and row.get("kind") != "heading"), 0))
         return out
 
     def _ctl_slot_item(self, g, pad, slot, kicker, disabled, features, fixed=False):
@@ -224,10 +294,23 @@ class ControlsPage:
         pad = self._ctl_pad(self.game)
         if pad is not None:
             self._ctl_write(self.game, "reset_controls", pad["id"])
+            if self.game.a.controls_local_setup().get("keyboard_overlap"):
+                self._ask("controls_fix_keyboard_overlap")
+
+    @staticmethod
+    def _ctl_keyboard_help(setup):
+        keys = setup.get("keys_help")
+        if not keys:
+            return ""
+        return i18n.message("controls.local.keys_actual", **{
+            "player1": i18n.message("controls.player_short", n=1),
+            "player2": i18n.message("controls.player_short", n=2),
+            **{key: i18n.literal(value) for key, value in keys.items()}})
 
     # ---------------------------------------------------------------- the view
     def _view_controls_page(self, v, items, fi):
         g = self.game
+        setup = g.a.controls_local_setup()
         pads = self._ctl_pads(g)
         pad = self._ctl_pad(g, pads)
         if pad is None:
@@ -260,7 +343,7 @@ class ControlsPage:
         it = items[fi] if items else {}
         d = it.get("detail") or {}
         options = []
-        if it.get("kind") == "cycler":
+        if it.get("kind") == "cycler" and it.get("id") not in ("ctl:local", "ctl:local_player1", "ctl:online_player"):
             for value, label in it.get("options") or []:
                 options.append(dict(label=label, current=type(value) is type(it.get("current")) and value == it.get("current")))
         tabs = [dict(id=p["id"], label=self._ctl_tab_label(p), type=p.get("type") or "generic",
@@ -273,7 +356,11 @@ class ControlsPage:
             detail=dict(kicker=d.get("kicker", ""), title=d.get("title") or it.get("label", ""),
                         lead=d.get("lead") or it.get("hint", ""), notation=it.get("notation", ""),
                         glyphs=it.get("glyphs") or [], unbound=bool(it.get("unbound")),
-                        slot=it.get("ctl") == "slot", options=options[:8]),
+                        slot=it.get("ctl") == "slot", options=options[:8],
+                        keyboardHelp=self._ctl_keyboard_help(setup) if it.get("id") in
+                            ("ctl:local", "ctl:local_player1", "ctl:online_player") and setup.get("mode") == "two_keyboards" else "",
+                        onlineHint=(setup.get("online_hint") or "") if it.get("id") in
+                            ("ctl:local", "ctl:local_player1", "ctl:online_player") else ""),
             test=dict(active=test, notation=live.get("notation") or "", label="@controls.test_strip",
                       idle="@controls.test_idle", hint="@controls.test_end" if test else "@controls.test_live"))
         if test:

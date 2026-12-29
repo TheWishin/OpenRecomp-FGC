@@ -3,6 +3,19 @@
 Player-facing changes of OpenRecomp-FGC. The games have their own notes (TheWishin/T5DROnline,
 TheWishin/Tekken4Recomp).
 
+## v0.1.10
+
+- **Two players on one PC:** choose two keyboard layouts, keyboard and controller, or two controllers on Pad bindings. Switching setups keeps your bindings; a custom setup asks first, and Custom brings it back.
+- Tekken 4 keeps the keyboard player's keys when swapping players. Online uses player 1. Tekken 5 DR returns online controls to Automatic when changing a setup.
+- **Add a game > Local folder** remembers TAG2 PC, Tekken 5 DR and Tekken 4 folders wherever they are. Choose the game's own folder when a parent contains several games.
+- Pad bindings fits longer translations and the smallest window, shows the shared keyboard's actual keys, and warns about overlapping keys.
+- Fixed launcher crashes caused by Windows' old joystick interface and damaged optional controls notes.
+- Update downloads retry temporary server and connection failures automatically; Cancel still works. Updates also wait for briefly busy launcher files.
+- Fresh Tekken 4 bundles no longer offer to download the same version again.
+- Tekken 4 updates keep the resolution and sound settings from its own launcher.
+
+Updating from 0.1.8 or 0.1.9: if the launcher restarts unchanged, press Update again. From 0.1.10 on it waits by itself.
+
 ## v0.1.9
 
 Tekken 4's direct connection is now one press away on the Online card, for the day a lobby server cannot be

@@ -442,6 +442,7 @@ class T4Direct:
                            TEKKEN4_NET_TIMEOUT="90")
                 if getattr(self.core, "source_only", False):
                     env.update(source_net_profile(self.config))
+                env.pop("TEKKEN4_NET_PAD", None)
                 with self._online_lock:
                     if generation != self._direct_generation:
                         raise RuntimeError("@online.cancelled")
@@ -1092,6 +1093,7 @@ class T4Online(T4Direct, Online):
             env.update(source_net_profile(self.config))
         # The lobby's endpoint, key, seed and build always win over the local profile.
         env.update(api["game_env"](ticket))
+        env.pop("TEKKEN4_NET_PAD", None)
         env["TEKKEN4_NET_AUTO_VS"] = "1"
         # The game's name plates: both players' names and rank badges on their sides (the same on both PCs).
         if api.get("hud_env"):

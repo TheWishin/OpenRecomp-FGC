@@ -13,6 +13,8 @@ The launcher stores overrides only, so a file that lists nothing and says `devic
 """
 import os
 import re
+import copy
+import json
 import tempfile
 import time
 
@@ -33,7 +35,7 @@ def _replace_with_retry(temporary, path, text, seconds=2.0):
                 break
             time.sleep(delay)
             delay = min(delay * 2, 0.4)
-    with open(path, "w", encoding="utf-8", newline="\r\n") as stream:
+    with open(path, "w", encoding="utf-8", newline="") as stream:
         stream.write(text)
     try:
         os.unlink(temporary)
@@ -46,6 +48,7 @@ KINDS = (KIND_PAD, KIND_KEYS)
 DEVICE_KEYS, DEVICE_PAD = "keys1", "xinput"         # the page's device kinds (pad_glyphs.device_type)
 PLAYER_PAD_ID = "t4:player:"     # + 1 or 2: that player's pad bindings while no pad plays as the player
 KEYBOARD_ID, PAD_ID, NO_PAD_ID = "t4:keyboard", "t4:xinput:", "t4:pad"      # the page's row ids
+KEYBOARD2_ID = "t4:keyboard2"
 FILE_NAME = "controls.ini"
 PRESET_DEFAULT = "default"
 AUTO_PAD = -1                      # `xinput`: the next free XInput pad in order
@@ -127,6 +130,23 @@ PRESETS = (
 )
 PRESET_BY_ID = {p[0]: p for p in PRESETS}
 
+LOCAL_MODES = ("one", "keyboard_controller", "controller_keyboard", "two_keyboards", "two_controllers")
+HISTORY_PREFIX = "; OpenRecomp local setup: "
+DIRECTION_BLOCKS = (("UP", "DOWN", "LEFT", "RIGHT"), ("W", "S", "A", "D"),
+                    ("I", "K", "J", "L"), ("T", "G", "F", "H"), ("NUM8", "NUM5", "NUM4", "NUM6"))
+ATTACK_BLOCKS = (("U", "I", "J", "K"), ("A", "S", "Z", "X"), ("Y", "U", "H", "J"),
+                 ("O", "P", "L", "SEMICOLON"), ("T", "Y", "G", "H"), ("NUM4", "NUM5", "NUM1", "NUM2"))
+# The same two complete layouts as T5DR's local-player setup. Combos deliberately share a source within a player.
+LOCAL_KEYS = (
+    {"1": ("U", "O"), "2": ("I", "O"), "3": ("J", "L"), "4": ("K", "L"),
+     "UP": ("W",), "DOWN": ("S",), "LEFT": ("A",), "RIGHT": ("D",),
+     "L1": ("Y",), "R1": ("P",), "L2": ("H",), "R2": ("SEMICOLON",),
+     "START": ("ENTER",), "SELECT": ("BACKSPACE",), "L3": (), "R3": ()},
+    {"1": ("NUM4", "NUM6"), "2": ("NUM5", "NUM6"), "3": ("NUM1", "NUM3"), "4": ("NUM2", "NUM3"),
+     "UP": ("UP",), "DOWN": ("DOWN",), "LEFT": ("LEFT",), "RIGHT": ("RIGHT",),
+     "L1": ("NUM7",), "R1": ("NUM8",), "L2": ("NUM9",), "R2": ("NUM0",),
+     "START": ("NUMADD",), "SELECT": ("NUMSUB",), "L3": (), "R3": ()})
+
 
 def presets_for(kind):
     return [(pid, label) for pid, label, _hint, plans in PRESETS if kind in plans]
@@ -147,6 +167,54 @@ def key_ok(name):
 def canonical_key(name):
     """A key name as the file writes it (the first name of its code): RETURN -> ENTER, QUOTE -> APOSTROPHE."""
     return VK_NAME.get(KEY_VK.get(_upper(name), -1), _upper(name))
+
+
+def _local_text_shape(text):
+    """Compare player-written text independently of the layout's automatic binding values."""
+    out, section = [], ""
+    for raw in text.splitlines(keepends=True):
+        if raw.startswith((HISTORY_PREFIX, "; OpenRecomp minimum controllers: ")):
+            continue
+        heading = re.match(r"\s*\[([^]]+)\]", raw.lstrip("\ufeff"))
+        if heading:
+            section = heading[1].upper()
+        match = re.match(r"(\s*[^=;#]+?\s*=\s*)([^;#\r\n]*)(.*)", raw.rstrip("\r\n"))
+        if match and re.fullmatch(r"PLAYER[12](?:\.(?:PAD|KEYS))?", section):
+            name = match[1].split("=", 1)[0].strip().upper()
+            if name == "DEVICE" and "." not in section or "." in section and name in TARGET_SLOT:
+                out.append(match[1] + "<binding>" + match[3] + raw[len(raw.rstrip("\r\n")):])
+                continue
+        out.append(raw)
+    return "".join(out)
+
+
+def _valid_history(history):
+    """Setup notes are optional; damaged notes must not hide the actual bindings."""
+    if not isinstance(history, dict) or not isinstance(history.get("text"), str):
+        return False
+    if history.get("mode") not in (*LOCAL_MODES, "custom") or history.get("active") not in (None, *LOCAL_MODES):
+        return False
+    if history.get("keyboard", 0) not in (0, 1) or not isinstance(history.get("rendered", ""), str):
+        return False
+    expected, edits = history.get("expected"), history.get("edits", {})
+    if not isinstance(expected, list) or len(expected) != PLAYERS or not isinstance(edits, dict):
+        return False
+
+    def sources(value):
+        return isinstance(value, list) and all(isinstance(source, str) for source in value)
+
+    for state in expected:
+        if (not isinstance(state, dict) or type(state.get("keyboard")) is not bool or "pad" not in state
+                or state.get("pad") not in (None, AUTO_PAD, 0, 1, 2, 3)):
+            return False
+        maps = state.get("maps")
+        if not isinstance(maps, dict) or any(not isinstance(maps.get(kind), dict) for kind in KINDS):
+            return False
+        if any(slot not in SLOT_IDS or not sources(value) for kind in KINDS for slot, value in maps[kind].items()):
+            return False
+    return all(isinstance(key, str) and re.fullmatch(r"[01]:(pad|keys):[^:]+", key)
+               and key.split(":")[2] in SLOT_IDS and (value is None or sources(value))
+               for key, value in edits.items())
 
 
 class Player:
@@ -205,24 +273,44 @@ class Controls:
         self.players = [Player(i) for i in range(PLAYERS)]
         self.extra = []                    # lines of sections this launcher does not know, kept as they are
         self.warnings = []
+        self._source_text = ""
+        self._source_state = self._state()
+        self._history = None
+        self._parsed = False
 
     # ------------------------------------------------------------------ reading
     @classmethod
     def load(cls, path):
         controls = cls(path)
         try:
-            with open(path, "r", encoding="utf-8-sig", errors="replace") as stream:
+            with open(path, "r", encoding="utf-8", errors="replace", newline="") as stream:
                 controls.parse(stream.read())
         except OSError:
             pass
         return controls
 
     def parse(self, text):
+        self._parsed = True
+        self.__dict__.pop("_minimum_ports", None)
+        self.players = [Player(i) for i in range(PLAYERS)]
+        self._history = None
+        clean = []
+        for line in text.splitlines(keepends=True):
+            if line.startswith(HISTORY_PREFIX):
+                try:
+                    history = json.loads(line[len(HISTORY_PREFIX):])
+                    if _valid_history(history):
+                        self._history = history
+                except (ValueError, TypeError):
+                    pass
+            else:
+                clean.append(line)
+        text = "".join(clean)
         self.warnings = []
         player, part = None, None
         extra, in_extra = [], False
         for number, raw in enumerate(text.splitlines(), 1):
-            line = re.split(r"[;#]", raw, 1)[0].strip()
+            line = re.split(r"[;#]", raw.lstrip("\ufeff"), 1)[0].strip()
             if not line:
                 if in_extra:
                     extra.append(raw)
@@ -267,6 +355,7 @@ class Controls:
                     self.warnings.append((number, raw))
             player.maps[kind][slot] = list(dict.fromkeys(names))
         self.extra = extra
+        self._source_text, self._source_state = text, self._state()
         return self
 
     # ------------------------------------------------------------------ what the buttons do
@@ -420,6 +509,184 @@ class Controls:
     def keyboard_player(self):
         return next((p.index for p in self.players if p.keyboard), None)
 
+    def local_setup(self):
+        p1, p2 = self.players
+        if any(p.pad is not None and p.pad >= 0 for p in self.players):
+            return "custom"
+        pads = (p1.pad is not None, p2.pad is not None)
+        keys = (p1.keyboard, p2.keyboard)
+        if keys == (True, False) and (not pads[1] or pads[0] and p2.default_device()):
+            return "two_controllers" if self._min_ports() == 2 and all(pads) else "one"
+        if keys == (True, False) and pads == (False, True):
+            return "keyboard_controller"
+        if keys == (False, True) and pads == (True, False) and any(self.effective(1, KIND_KEYS).values()):
+            return "controller_keyboard"
+        if keys == (False, False) and pads == (True, True) and not (p1.pad >= 0 and p1.pad == p2.pad):
+            return "two_controllers"
+        if keys == (True, True) and pads == (False, False):
+            used = [set(s for sources in self.effective(p, KIND_KEYS).values() for s in sources) for p in range(2)]
+            if all(used) and not used[0] & used[1]:
+                return "two_keyboards"
+        return "custom"
+
+    def _min_ports(self):
+        if hasattr(self, "_minimum_ports"):
+            return self._minimum_ports
+        marker = re.search(r"^; OpenRecomp minimum controllers: ([12])\r?$", self._source_text, re.M)
+        return int(marker[1]) if marker else 1
+
+    def _state(self):
+        return [dict(keyboard=p.keyboard, pad=p.pad, maps=copy.deepcopy(p.maps)) for p in self.players]
+
+    def custom_available(self):
+        return bool(self._history and self._history.get("mode") == "custom")
+
+    def _local_keys(self, players, generate=None):
+        """Keep effective existing keys and generate whole direction and attack blocks for a missing layout."""
+        explicit = [bool(p.maps[KIND_KEYS]) for p in self.players]
+        if not any(explicit) and generate is None:
+            for player in players:
+                self.players[player].maps[KIND_KEYS] = {slot: list(keys) for slot, keys in LOCAL_KEYS[player].items()}
+            return
+        existing = [self.effective(p, KIND_KEYS) if p != generate and explicit[p] else {} for p in players]
+        used = [{key for keys in plan.values() for key in keys} for plan in existing]
+        if used[0] & used[1]:
+            raise RuntimeError("@controls.keyboard_overlap")
+        blocked = used[0] | used[1]
+        for player in sorted(players, key=lambda p: not bool(existing[p])):
+            mandatory = ("UP", "DOWN", "LEFT", "RIGHT", "1", "2", "3", "4", "L1", "R1", "L2", "R2", "START", "SELECT")
+            missing = [slot for slot in mandatory if not existing[player].get(slot)
+                       and slot not in self.players[player].maps[KIND_KEYS]]
+            if existing[player] and not missing:
+                self.players[player].maps[KIND_KEYS] = copy.deepcopy(existing[player])
+                continue
+            plan = copy.deepcopy(existing[player])
+            if not existing[player]:
+                missing = list(mandatory)
+            for slots, blocks in ((("UP", "DOWN", "LEFT", "RIGHT"), DIRECTION_BLOCKS),
+                                  (("1", "2", "3", "4"), ATTACK_BLOCKS)):
+                if not any(slot in missing for slot in slots):
+                    continue
+                block = next((block for block in blocks if all(
+                    plan.get(slot) == [key] if plan.get(slot) else key not in blocked
+                    for slot, key in zip(slots, block))), None)
+                if block is None and slots[0] == "UP" and any(plan.get(slot) for slot in slots):
+                    raise RuntimeError("@controls.keyboard_overlap")
+                if block is None:
+                    block = next((block for block in blocks if not set(block) & blocked), None)
+                if block is None:
+                    raise RuntimeError("@controls.keyboard_overlap")
+                for slot, key in zip(slots, block):
+                    if slot in missing:
+                        plan[slot] = [key]
+                        blocked.add(key)
+            pool = ("O", "P", "L", "SEMICOLON", "Y", "H", "N", "M", "COMMA", "PERIOD", "SLASH",
+                    "U", "I", "J", "K", "R", "V", "B", "C", "T", "F", "G", "E", "Q", "Z", "X",
+                    "ENTER", "BACKSPACE", "TAB", "SPACE", "LBRACKET", "RBRACKET", "APOSTROPHE")
+            pool += tuple("NUM%d" % i for i in range(10)) + ("NUMADD", "NUMSUB", "NUMMUL", "NUMDIV", "NUMDEC")
+            pool += ("F5", "F6", "F7", "F8", "F9", "F12")
+            for slot in ("L1", "R1", "L2", "R2", "START", "SELECT"):
+                if slot not in missing:
+                    continue
+                key = next((key for key in pool if key not in blocked), None)
+                if key is None:
+                    raise RuntimeError("@controls.keyboard_overlap")
+                plan[slot] = [key]
+                blocked.add(key)
+            plan.setdefault("L3", [])
+            plan.setdefault("R3", [])
+            self.players[player].maps[KIND_KEYS] = plan
+
+    def set_local_setup(self, mode):
+        before = copy.deepcopy(self.__dict__)
+        try:
+            self._apply_local_setup(mode)
+        except Exception:
+            self.__dict__.clear()
+            self.__dict__.update(before)
+            raise
+
+    def _apply_local_setup(self, mode):
+        if mode not in (*LOCAL_MODES, "custom"):
+            raise ValueError("@controls.unsupported")
+        if mode == "custom" and not self.custom_available():
+            raise ValueError("@controls.unsupported")
+        if self._history is None:
+            self._history = dict(text=self.text(), mode=self.local_setup(), expected=self._state(), edits={})
+        history = self._history
+        current, expected = self._state(), history["expected"]
+        current_text = self.text()
+        expected_text = history.get("rendered")
+        if expected_text is None:
+            # Older setup notes did not record the rendered layout. Recreate it from their expected state.
+            previous = Controls(self.path).parse(history["text"])
+            for player, state in zip(previous.players, expected):
+                player.keyboard, player.pad = state["keyboard"], state["pad"]
+                player.maps = copy.deepcopy(state["maps"])
+            previous._minimum_ports = 2 if history.get("active") == "two_controllers" else previous._min_ports()
+            expected_text = previous.text()
+        for player in range(PLAYERS):
+            for kind in KINDS:
+                before, after = expected[player]["maps"][kind], current[player]["maps"][kind]
+                for slot in before.keys() | after.keys():
+                    if before.get(slot) != after.get(slot):
+                        owner = player
+                        active = history.get("active")
+                        if kind == KIND_KEYS and (active == "controller_keyboard" and player == 1
+                                or active in ("keyboard_controller", "one", "two_controllers") and player == 0):
+                            owner = history.get("keyboard", player)
+                        history.setdefault("edits", {})["%d:%s:%s" % (owner, kind, slot)] = after.get(slot)
+        original = Controls(self.path).parse(history["text"])
+        for key, sources in history.get("edits", {}).items():
+            player, kind, slot = key.split(":")
+            mapping = original.players[int(player)].maps[kind]
+            if sources is None:
+                mapping.pop(slot, None)
+            else:
+                mapping[slot] = list(sources)
+        if _local_text_shape(current_text) != _local_text_shape(expected_text):
+            # Keep the document the player edited, and patch its automatic fields back to the original layout.
+            # Saving that restored text as the baseline keeps the notes through later choices and reopenings.
+            latest = Controls(self.path).parse(current_text)
+            minimum = original._min_ports()
+            original._source_text, original._source_state = latest._source_text, latest._source_state
+            original._minimum_ports = minimum
+            history["text"] = original.text()
+            original = Controls(self.path).parse(history["text"])
+        self.players = original.players
+        self._source_text, self._source_state = original._source_text, original._source_state
+        self._minimum_ports = original._min_ports()
+        if mode == history["mode"] or mode == "custom":
+            if mode in ("one", "two_controllers"):
+                # Read earlier launcher routes, but selecting them writes the shipped routing again.
+                for player in self.players:
+                    player.keyboard, player.pad = player.index == 0, AUTO_PAD
+                self._minimum_ports = 2 if mode == "two_controllers" else 1
+            self._history = None
+            return
+        owner = original.keyboard_player()
+        history["keyboard"] = 0 if owner is None else owner
+        if mode == "two_keyboards":
+            self._local_keys((0, 1))
+        elif mode == "controller_keyboard":
+            # Player 2 has no implicit keys: move the keyboard player's effective keys, including defaults.
+            self.players[1].maps[KIND_KEYS] = copy.deepcopy(self.effective(history["keyboard"], KIND_KEYS))
+        elif mode in ("keyboard_controller", "one", "two_controllers") and owner == 1:
+            self.players[0].maps[KIND_KEYS] = copy.deepcopy(self.effective(1, KIND_KEYS))
+        devices = {"one": ((True, AUTO_PAD), (False, AUTO_PAD)),
+                   "keyboard_controller": ((True, None), (False, AUTO_PAD)),
+                   "controller_keyboard": ((False, AUTO_PAD), (True, None)),
+                   "two_keyboards": ((True, None), (True, None)),
+                   "two_controllers": ((True, AUTO_PAD), (False, AUTO_PAD))}
+        for player, (keyboard, pad) in zip(self.players, devices[mode]):
+            player.keyboard, player.pad = keyboard, pad
+        self._minimum_ports = 2 if mode == "two_controllers" else 1
+        history["expected"] = self._state()
+        history["active"] = mode
+        self._history = None
+        history["rendered"] = self.text()
+        self._history = history
+
     def pinned_player(self, slot):
         return next((p.index for p in self.players if p.pad == slot), None)
 
@@ -439,21 +706,59 @@ class Controls:
 
     # ------------------------------------------------------------------ writing
     def text(self):
-        out = ["; Tekken 4 controls, written by the OpenRecomp launcher. The game reads it at start and when it changes.",
-               "; Only the buttons listed here differ from the game's fixed layout; delete this file to go back to it.",
-               "; device = auto | none | keyboard | xinput | xinput:0..3 (joined with +)",
-               "; Pad sources: A B X Y LB RB LT RT BACK START LS RS DUP DDOWN DLEFT DRIGHT LUP LDOWN LLEFT LRIGHT RUP ...",
-               "; Targets: 1 2 3 4 (Square Triangle Cross Circle) START SELECT L1 R1 L2 R2 L3 R3 UP DOWN LEFT RIGHT"]
-        for p in self.players:
-            out += ["", "[player%d]" % (p.index + 1), "device = " + p.device_text()]
+        """Patch only changed values; keep comments, spelling and unrelated lines."""
+        current, baseline = self._state(), self._source_state
+        newline = "\r\n" if not self._source_text or "\r\n" in self._source_text else "\n"
+        changes = {}
+        for player in range(PLAYERS):
+            if (current[player]["keyboard"], current[player]["pad"]) != (baseline[player]["keyboard"], baseline[player]["pad"]):
+                changes[("player%d" % (player + 1), "device")] = self.players[player].device_text()
             for kind in KINDS:
-                lines = [(slot, p.maps[kind][slot]) for slot in SLOT_IDS if slot in p.maps[kind]]
-                if lines:
-                    out += ["[player%d.%s]" % (p.index + 1, kind)]
-                    out += ["%s = %s" % (slot, " ".join(sources) if sources else "NONE") for slot, sources in lines]
-        if self.extra:
-            out += [""] + self.extra
-        return "\n".join(out) + "\n"
+                before, after = baseline[player]["maps"][kind], current[player]["maps"][kind]
+                for slot in before.keys() | after.keys():
+                    if before.get(slot) != after.get(slot):
+                        changes[("player%d.%s" % (player + 1, kind), slot)] = (" ".join(after[slot]) or "NONE") if slot in after else None
+        out, section, handled = [], "", set()
+        source = self._source_text
+        if not self._source_text and not self._parsed:
+            source = "[player1]" + newline + "device = auto" + newline + "[player2]" + newline + "device = auto" + newline
+        for raw in source.splitlines(keepends=True):
+            if raw.startswith("; OpenRecomp minimum controllers: "):
+                continue
+            heading = re.match(r"\s*\[([^]]+)\]", raw.lstrip("\ufeff"))
+            if heading:
+                section = heading[1].lower()
+            match = re.match(r"(\s*[^=;#]+?\s*=\s*)([^;#\r\n]*)(.*)", raw.rstrip("\r\n"))
+            if match:
+                name = match[1].split("=", 1)[0].strip()
+                slot = TARGET_SLOT.get(name.upper(), name.lower()) if "." in section else name.lower()
+                key = (section, slot)
+                if key in changes:
+                    value = changes[key]
+                    handled.add(key)
+                    if value is not None:
+                        out.append(match[1] + value + (" " if match[3] else "") + match[3] + newline)
+                    continue
+            out.append(raw)
+        for section in dict.fromkeys(key[0] for key in changes):
+            if out and not out[-1].endswith(("\n", "\r")):
+                out[-1] += newline
+            heading = next((i for i, line in enumerate(out) if re.match(r"\s*\[" + re.escape(section) + r"\]", line, re.I)), None)
+            additions = ["%s = %s%s" % (key, value, newline) for (part, key), value in changes.items()
+                         if part == section and value is not None and (part, key) not in handled]
+            if not additions:
+                continue
+            if heading is None:
+                out.extend(["[%s]%s" % (section, newline)] + additions)
+            else:
+                out[heading + 1:heading + 1] = additions
+        if self._min_ports() == 2:
+            out.append("; OpenRecomp minimum controllers: 2" + newline)
+        if self._history is not None:
+            if out and not out[-1].endswith(("\n", "\r")):
+                out[-1] += newline
+            out.append(HISTORY_PREFIX + json.dumps(self._history, ensure_ascii=True, separators=(",", ":")) + newline)
+        return "".join(out)
 
     def save(self, path=None):
         """Writes the file through a temporary one and a rename, so the game never reads half of it."""
@@ -462,7 +767,7 @@ class Controls:
         os.makedirs(folder, exist_ok=True)
         handle, temporary = tempfile.mkstemp(dir=folder, prefix=".controls-", suffix=".tmp")
         try:
-            with os.fdopen(handle, "w", encoding="utf-8", newline="\r\n") as stream:
+            with os.fdopen(handle, "w", encoding="utf-8", newline="") as stream:
                 stream.write(self.text())
             _replace_with_retry(temporary, path, self.text())
         except Exception:

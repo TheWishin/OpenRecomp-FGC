@@ -321,7 +321,7 @@ def run_child():
         with ExitStack() as patches:
             patches.enter_context(mock.patch.object(app.adapters, "make", side_effect=make_adapter))
             patches.enter_context(mock.patch.object(app, "XInputReader", return_value=reader))
-            patches.enter_context(mock.patch.object(app, "WinMMPlayStationReader", return_value=Reader()))
+            patches.enter_context(mock.patch.object(app, "HidPlayStationReader", return_value=Reader()))
             patches.enter_context(mock.patch.object(app, "PlayStationReader", side_effect=prohibited))
             patches.enter_context(mock.patch.object(app, "QQmlApplicationEngine", side_effect=create_engine))
             patches.enter_context(mock.patch.object(app, "make_engine", side_effect=start_scene))

@@ -26,6 +26,7 @@ from pathlib import Path
 from openrecomp import __version__
 from openrecomp.adapters import tag2_core
 from openrecomp.adapters.tag2_core import Core, CoreError
+from tag2_process import end_sleeper
 
 FIXTURE = Path(__file__).with_name("fixtures") / "tag2_stand_in_core.cs"
 WINDOWS = os.name == "nt" and os.path.isfile(tag2_core.powershell())
@@ -99,8 +100,9 @@ class HostedBase(NoResourceWarnings, unittest.TestCase):
         sleeper = os.path.join(self.tmp.name, "sleeper.py")
         with open(sleeper, "w", encoding="ascii") as stream:
             stream.write("import time\ntime.sleep(120)\n")
+        python = getattr(sys, "_base_executable", "") or sys.executable
         self.steer(service="http://127.0.0.1:%d/v1/" % self.server.server_address[1],
-                   game_command=[sys.executable, "-I", sleeper])
+                   game_command=[python, "-I", sleeper])
         self.events = []
         self.core = Core(self.root, trusted={self.digest: "stand-in"}, cache=os.path.join(self.tmp.name, "cache"),
                          on_event=self.events.append)
@@ -120,10 +122,11 @@ class HostedBase(NoResourceWarnings, unittest.TestCase):
                 pass
         self.core.close()
         try:                                    # a "game" whose request failed after its start is nobody's: end it
-            subprocess.run(["taskkill", "/F", "/PID", str(self.local("last-launch.json")["pid"])], capture_output=True)
+            pid = self.local("last-launch.json")["pid"]
         except (OSError, ValueError, KeyError):
             pass
-        time.sleep(0.3)                         # Windows lets go of the ended processes' folder
+        else:
+            end_sleeper(pid)
 
     def wait_event(self, kind, seconds=15):
         deadline = time.time() + seconds

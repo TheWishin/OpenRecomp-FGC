@@ -275,7 +275,7 @@ def run_child():
                 STEPS=(), find_runtime=lambda _: (None, ""))))
             patches.enter_context(mock.patch.object(t5dr, "find_root", return_value=None))
             patches.enter_context(mock.patch.object(app, "XInputReader", return_value=reader))
-            patches.enter_context(mock.patch.object(app, "WinMMPlayStationReader", return_value=Reader()))
+            patches.enter_context(mock.patch.object(app, "HidPlayStationReader", return_value=Reader()))
             patches.enter_context(mock.patch.object(app, "PlayStationReader", side_effect=prohibited))
             patches.enter_context(mock.patch.object(app.Nav, "_picker_entries", return_value=[]))
             patches.enter_context(mock.patch.object(app.UpdateService, "check"))

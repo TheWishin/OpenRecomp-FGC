@@ -89,6 +89,7 @@ class FocusSafety(unittest.TestCase):
             app.Backend._load_pads(backend, [game])
         factory.assert_called_once_with(root)
         self.assertIn(ps, backend.pads.readers)
+        self.assertTrue(any(isinstance(reader, pad.HidPlayStationReader) for reader in backend.pads.readers))
         self.assertNotIn(("confirm", "down"), backend.pads.poll())
 
     def test_install_change_pauses_and_removes_previous_reader(self):

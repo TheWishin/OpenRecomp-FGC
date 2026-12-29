@@ -48,7 +48,7 @@ class Combos(unittest.TestCase):
         self.assertEqual(again.effective(0, "pad"), c.effective(0, "pad"))
         self.assertEqual(again.combo_sources(0, "pad", "1+3+4"), ["LT"])
         self.assertIn("1 = X LT", again.text())
-        self.assertIn("L2 = NONE", again.text())
+        self.assertIn("L2 = none", again.text())      # preserve the player's spelling
 
     def test_binding_a_combo_writes_every_target_and_frees_the_source(self):
         state = self.adapter.capture("t4:xinput:0", "1+3+4", {"LT"})
@@ -183,7 +183,7 @@ class PageShape(unittest.TestCase):
     def test_player_two_has_a_tab_before_the_second_pad_is_plugged_in(self):
         rows = self.adapter.controls()
         self.assertEqual([(r["id"], r["port"]) for r in rows],
-                         [("t4:keyboard", 0), ("t4:xinput:0", 0), ("t4:player:2", 1)])
+                         [("t4:keyboard", 0), ("t4:xinput:0", 0), ("t4:keyboard2", 1), ("t4:player:2", 1)])
         self.adapter.clear_binding("t4:player:2", "1")
         self.adapter.apply_preset("t4:player:2", "t4_combos")
         c = ini.Controls.load(self.adapter._t4c_path())
@@ -196,7 +196,8 @@ class PageShape(unittest.TestCase):
         # the second pad arrives: the placeholder is gone, the pad shows the same bindings
         self.adapter.reader.connected.add(1)
         self.adapter.poll_binding()
-        self.assertEqual([r["id"] for r in self.adapter.controls()], ["t4:keyboard", "t4:xinput:0", "t4:xinput:1"])
+        self.assertEqual([r["id"] for r in self.adapter.controls()],
+                         ["t4:keyboard", "t4:xinput:0", "t4:keyboard2", "t4:xinput:1"])
         self.assertEqual(self.adapter.slot("t4:xinput:1", "1+2")["sources"], ["RB"])
 
     def test_reset_is_per_player(self):

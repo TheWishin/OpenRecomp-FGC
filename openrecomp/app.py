@@ -14,7 +14,7 @@ from PySide6.QtQuick import QQuickWindow  # noqa: F401 -- so the scene's root co
 
 from . import adapters, file_dialog, i18n, launcher_prefs, manifest as mf, stall, ui_sound
 from .nav import Game, Nav
-from .pad import HidPlayStationReader, Pads, PlayStationReader, WinMMPlayStationReader, XInputReader
+from .pad import HidPlayStationReader, Pads, PlayStationReader, XInputReader
 from .update_service import UpdateService
 from . import updater
 from .app_game_setup import GameSetupBackend
@@ -417,6 +417,31 @@ class Backend(QObject, GameSetupBackend):
         return "@library.loading"
 
     def _preview_game(self, source):
+        from .game_library import local_game_folder
+        if self._library_work is not None or self._library_blocked():
+            return "@library.busy"
+        known = local_game_folder(source, self.nav.games)
+        if known is not None:
+            manifest, root = known
+            game = self.nav.game_by_id(manifest["id"])
+            previous = copy.deepcopy(self.config)
+            try:
+                if game is None:
+                    from .adapters.manifest_game import set_folder
+                    message = set_folder(manifest, self.config, root)
+                else:
+                    message = game.a.set_source("folder", root)
+                if message == "reload":
+                    message = self._install(None)
+                elif game is not None:
+                    state = game.a.source_state()
+                    if state.get("id") == "folder" and (state.get("running") or state.get("result")):
+                        self.nav.source_checks[game.id] = game
+            except Exception:  # noqa: BLE001 -- a failed folder check stays in the add-game flow
+                self.config.clear()
+                self.config.update(previous)
+                message = "@library.failed"
+            return dict(known_game=manifest["id"], message=message)
         return self._library_job("preview", lambda: self.library.preview(source))
 
     def _reload_library(self):
@@ -646,11 +671,9 @@ class Backend(QObject, GameSetupBackend):
                 self.pads.suppress()
                 return
             self.pads.forget()
-        readers = [XInputReader(), WinMMPlayStationReader()]
+        readers = [XInputReader(), HidPlayStationReader()]
         if t5 is not None:
             readers.append(PlayStationReader(t5.root))
-        if t5 is None or readers[-1].source is None:       # no T5DR reader to use: our own (same rules)
-            readers.append(HidPlayStationReader())
         self.pads = Pads(readers)
         self._pad_root = root
         self.pads.suppress()

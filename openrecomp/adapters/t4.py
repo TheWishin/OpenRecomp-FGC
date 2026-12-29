@@ -20,7 +20,7 @@ from .t4_install import install_root, install_source, source_root
 from .. import i18n, safety, t4_art, wine
 from ..fighter_render import t4_cache_token
 from ..manifest import art_dir, config_int, save_config
-from ..game_releases import clear_rebuild, rebuild_required
+from ..game_releases import clear_rebuild, installed_version, rebuild_required
 
 STEP_RE = re.compile(r"^\[(\d+)/(\d+)\]\s+(\w+)\s+-\s+(.*)$")
 GRAPHICS_OPTIONS = {
@@ -77,17 +77,8 @@ def configured_problem(manifest, config):
 
 
 def release_version(root):
-    """The T4 release this folder holds: release.json (portable release zip) or the launcher's marker; "" = a source
-    tree / unknown."""
-    for name, key in (("release.json", "version"), ("openrecomp-release.json", "version")):
-        try:
-            with open(os.path.join(root, name), encoding="utf-8") as stream:
-                value = json.load(stream).get(key)
-        except (OSError, ValueError, AttributeError):
-            continue
-        if isinstance(value, str) and re.fullmatch(r"[0-9A-Za-z.+-]{1,40}", value):
-            return value
-    return ""
+    """The same release version used by the update check; "" = a source tree / unknown."""
+    return installed_version("t4", root)
 
 
 def folder_problem(root):

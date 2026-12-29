@@ -64,7 +64,7 @@ class T4Editable(T4Controls, Fake):
 
     def capture(self, pad_id, slot_id, press, hold_first=()):
         """Begins a capture, presses `press` (a set of sources on the device) and returns the state."""
-        device = self.reader.keys if pad_id == "t4:keyboard" else self.reader.pads.setdefault(0, set())
+        device = self.reader.keys if pad_id in ("t4:keyboard", "t4:keyboard2") else self.reader.pads.setdefault(0, set())
         device.clear()
         device.update(hold_first)
         self.begin_binding(pad_id, slot_id)
@@ -83,10 +83,13 @@ class Rows(unittest.TestCase):
 
     def test_keyboard_and_the_connected_pad_are_rows_with_the_fixed_layouts_as_defaults(self):
         rows = self.adapter.controls()
-        self.assertEqual([r["id"] for r in rows], ["t4:keyboard", "t4:xinput:0", "t4:player:2"])    # P2 has no pad yet
+        self.assertEqual([r["id"] for r in rows], ["t4:keyboard", "t4:xinput:0", "t4:keyboard2", "t4:player:2"])
         placeholder = rows.pop()
         self.assertEqual((placeholder["port"], placeholder["disabled"]), (1, False))
         self.assertFalse(placeholder["features"]["test"])
+        second_keyboard = rows.pop()
+        self.assertEqual((second_keyboard["port"], second_keyboard["player"], second_keyboard["active"]), (1, 1, False))
+        self.assertFalse(second_keyboard["disabled"])
         keyboard = {s["id"]: s["sources"] for s in rows[0]["slots"]}
         pad = {s["id"]: s["sources"] for s in rows[1]["slots"]}
         # patch 31 asyncPadMask: Square = Left / Z / Num0, Triangle = Up / V / Num1, Cross = Down / X / Space, Circle = Right / C / Esc
@@ -116,11 +119,12 @@ class Rows(unittest.TestCase):
     def test_two_pads_and_none(self):
         adapter = T4Editable(self.tmp.name, slots=(0, 2))
         rows = adapter.controls()
-        self.assertEqual([(r["id"], r["port"]) for r in rows], [("t4:keyboard", 0), ("t4:xinput:0", 0), ("t4:xinput:2", 1)])
+        self.assertEqual([(r["id"], r["port"]) for r in rows],
+                         [("t4:keyboard", 0), ("t4:xinput:0", 0), ("t4:keyboard2", 1), ("t4:xinput:2", 1)])
         adapter = T4Editable(self.tmp.name, slots=())
         rows = adapter.controls()
-        self.assertEqual([r["id"] for r in rows], ["t4:keyboard", "t4:pad"])
-        self.assertTrue(rows[1]["disabled"] and rows[1]["features"] == {})
+        self.assertEqual([r["id"] for r in rows], ["t4:keyboard", "t4:keyboard2", "t4:pad"])
+        self.assertTrue(rows[2]["disabled"] and rows[2]["features"] == {})
         with self.assertRaises(RuntimeError):
             adapter.begin_binding("t4:pad", "1")
 
@@ -299,16 +303,16 @@ class WholeDevice(unittest.TestCase):
         self.assertTrue(self.bound().players[0].default_device())
 
     def test_the_keyboard_can_play_as_player_two(self):
-        self.adapter.set_control_player("t4:keyboard", 1)
+        self.adapter.controls_set_local_setup("controller_keyboard")
         rows = {r["id"]: r for r in self.adapter.controls()}
-        self.assertEqual((rows["t4:keyboard"]["port"], rows["t4:keyboard"]["player"]), (1, 1))
-        self.assertEqual(self.adapter.slot("t4:keyboard", "1")["sources"], [])           # player 2 has no keys of its own yet
-        self.adapter.apply_preset("t4:keyboard", "numpad")
+        self.assertEqual((rows["t4:keyboard2"]["port"], rows["t4:keyboard2"]["player"]), (1, 1))
+        self.assertTrue(self.adapter.slot("t4:keyboard2", "1")["sources"])
+        self.adapter.apply_preset("t4:keyboard2", "numpad")
         c = self.bound()
         self.assertEqual(c.sources(1, "keys", "1"), ["NUM4"])
         self.assertEqual((c.players[0].keyboard, c.players[1].keyboard), (False, True))
-        self.assertIn("device = keyboard+xinput", self.adapter.file())
-        self.adapter.set_control_player("t4:keyboard", None)
+        self.assertIn("device = keyboard", self.adapter.file())
+        self.adapter.controls_set_local_setup("one")
         self.assertEqual(self.adapter.row("t4:keyboard")["port"], 0)
 
     def test_a_failed_write_keeps_the_old_bindings(self):
@@ -344,7 +348,7 @@ class Page(unittest.TestCase):
             self.assertTrue(all(it["run"] is not None and not it["disabled"] for it in slots))
             self.assertIn("ctl:preset", [it.get("id") for it in items])
             self.assertIn("ctl:reset", [it.get("id") for it in items])
-            self.assertIn("ctl:player", [it.get("id") for it in items])
+            self.assertNotIn("ctl:player", [it.get("id") for it in items])  # keyboards now have fixed player rows
             self.assertNotIn("@controls.", repr(nav.view()))
             first = next(i for i, it in enumerate(items) if it.get("ctl") == "slot")
             nav.focus[nav.game.id + ":controls"] = first

@@ -32,6 +32,15 @@ def detect_files(m):
     return m.get("install", {}).get("detect") or [m["start"]["exe"]]
 
 
+def set_folder(m, config, path):
+    """The Build picker and Add a game's known-folder shortcut use the same detection."""
+    detect = detect_files(m)
+    if not is_install(path, detect):
+        raise RuntimeError(i18n.message("manifest.not_install", exe=i18n.literal(detect[0])))
+    config.setdefault("roots", {})[m["id"]] = os.path.realpath(path)
+    return "reload"
+
+
 def find_root(m, config):
     detect = detect_files(m)
     chosen = (config.get("roots") or {}).get(m["id"])
@@ -141,11 +150,9 @@ class ManifestGame(Adapter):
     def set_source(self, sid, path):
         if self.running():
             raise RuntimeError("@generic.running")
-        detect = detect_files(self.m)
-        if sid != "folder" or not is_install(path, detect):
-            raise RuntimeError(self.message("manifest.not_install", exe=i18n.literal(detect[0])))
-        self.config.setdefault("roots", {})[self.m["id"]] = os.path.realpath(path)
-        return "reload"
+        if sid != "folder":
+            raise RuntimeError(self.message("manifest.not_install", exe=i18n.literal(detect_files(self.m)[0])))
+        return set_folder(self.m, self.config, path)
 
     def build_ready(self):
         offer = self.update_offer()

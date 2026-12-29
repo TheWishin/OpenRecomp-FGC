@@ -16,6 +16,11 @@ SPEC.loader.exec_module(package)
 
 
 class PackageTests(unittest.TestCase):
+    def test_local_player_routing_helper_and_guide_ship_together(self):
+        selected = package.source_files(Path(__file__).parents[1])
+        self.assertIn("openrecomp/t5_controls_ini.py", selected)
+        self.assertIn("docs/LOCAL_PLAYERS.md", selected)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(dir=Path(__file__).parents[1])
         self.root = Path(self.temp.name)

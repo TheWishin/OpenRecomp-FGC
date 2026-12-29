@@ -72,6 +72,12 @@ class Dialog:
                 self._start_build(self.game, force=bool(getattr(self, "build_force", False)))
             elif yes and self.confirm_kind == "controls_reset":
                 self._reset_controls()
+            elif yes and self.confirm_kind == "controls_replace_custom":
+                g, value, step = self.ctl_setup_pending
+                if g is self.game:
+                    self._ctl_choose_setup(g, value, step, confirmed=True)
+            elif yes and self.confirm_kind == "controls_fix_keyboard_overlap":
+                self._ctl_write(self.game, "controls_fix_keyboard_overlap")
             elif yes and self.confirm_kind == "support_report":
                 self._start_support(self.game, "report")
             elif yes and self.confirm_kind == "update":
@@ -185,6 +191,10 @@ class Dialog:
             title, text = "@dialog.t5_folder.title", "@dialog.t5_folder.text"
         elif self.confirm_kind == "controls_reset":
             title, text = "@controls.reset", "@controls.reset_confirm"
+        elif self.confirm_kind == "controls_replace_custom":
+            title, text = "@controls.local.title", "@controls.local.replace_custom"
+        elif self.confirm_kind == "controls_fix_keyboard_overlap":
+            title, text = "@controls.reset", "@controls.local.reset_overlap"
         elif self.confirm_kind == "support_report":
             title, text = "@support.report.confirm.title", "@support.report.confirm.text"
             text = self.game.a.support_state().get("confirm_text", text)

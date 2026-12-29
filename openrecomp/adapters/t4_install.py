@@ -32,15 +32,20 @@ def _is_install(root):
     return (root / "launcher" / "t4core.py").is_file() or source_root(root)
 
 
-def install_root(path):
-    """An install itself, or the sole T4 install directly inside an enclosing folder."""
+def root_candidates(path):
+    """An install itself, or T4 installs directly inside an enclosing folder."""
     root = Path(path)
     if _is_install(root):
-        return str(root.resolve())
+        return [str(root.resolve())]
     if not root.is_dir():
-        return None
-    roots = [child for child in root.iterdir() if child.is_dir() and _is_install(child)]
-    return str(roots[0].resolve()) if len(roots) == 1 else None
+        return []
+    return [str(child.resolve()) for child in root.iterdir() if child.is_dir() and _is_install(child)]
+
+
+def install_root(path):
+    """An install itself, or the sole T4 install directly inside an enclosing folder."""
+    roots = root_candidates(path)
+    return roots[0] if len(roots) == 1 else None
 
 
 def _members(archive):

@@ -97,7 +97,9 @@ def parse_args(argv=None):
 
 def version_tuple(tag):
     core, _, test = tag.lstrip("v").partition("-")
-    return tuple(int(x) for x in core.split(".")) + ((0, test) if test else (1, ""),)
+    identifiers = tuple((0, int(part), "") if part.isdigit() else (1, 0, part)
+                        for part in test.split(".")) if test else ()
+    return tuple(int(x) for x in core.split(".")) + (0 if test else 1, identifiers)
 
 
 def release_files(folder):

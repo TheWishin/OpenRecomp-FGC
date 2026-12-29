@@ -13,10 +13,14 @@ The tile shows only when the launcher finds TAG2 PC on this PC. It looks for a f
 - in your Downloads folder,
 - on your Desktop.
 
-It also uses a TAG2 folder you chose earlier, if you did. When the tile shows, TAG2 > Build > **Game folder** can
-switch it to another folder that holds `Tag2Launcher.exe`. TAG2 PC is somewhere else and there is no tile: move or
-copy its folder (its name starts with `TAG2`) into one of the three places above. No TAG2 PC on this PC: no tile,
-and nothing else changes.
+TAG2 PC is somewhere else and there is no tile: choose **Add a recomp > Add a game > Local folder**, then choose
+your TAG2 PC folder. It must hold `Tag2Launcher.exe`, either directly or in a folder one level inside it (as made
+by Windows' **Extract all**). The folder can have any name. The TAG2 tile appears as soon as the folder is accepted.
+
+The launcher remembers that folder for the next start, in the same setting as TAG2 > Build > **Game folder**.
+When the tile shows, TAG2 > Build > **Game folder** can switch it to another folder that holds `Tag2Launcher.exe`. If the saved
+folder is later moved, deleted or disconnected, it no longer counts as a found install and the tile is hidden.
+Use **Local folder** again to select its new location. No TAG2 PC on this PC: no tile, and nothing else changes.
 
 ## Playing
 

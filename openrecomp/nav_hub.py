@@ -113,6 +113,9 @@ class Hub:
         values = [o[0] for o in options]
         pos = next((i for i, value in enumerate(values)
                     if type(value) is type(it["current"]) and value == it["current"]), 0)
+        if it.get("id") == "ctl:local":
+            self._ctl_choose_setup(self.game, values[(pos + step) % len(values)], step)
+            return
         it["set"](values[(pos + step) % len(values)])
         self.hint_toggle(values[(pos + step) % len(values)], step)
 

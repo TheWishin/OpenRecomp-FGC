@@ -124,6 +124,11 @@ def untranslated_literals(source):
 
     # These are filenames, environment variables, technical units, and protocol identifiers.
     technical = {
+        "mixed", "keyboard_controller", "controls_set_local_setup", "controls_set_online_player",  # controls routing IDs
+        "controls_fix_keyboard_overlap",  # keyboard-conflict repair action
+        "p%d_%s", "directions", "attacks", ".bak", "UP", "LEFT", "DOWN", "RIGHT",  # keyboard summaries and backup suffix
+        "preset", "tekken", "numpad",  # controls.ini keyboard preset identifiers
+        "keys1", "keys2", "latin-1", "device",  # controls.ini sections, encoding and routing field
         "character", "face", "playerPortrait",  # table-cell metadata keys, never display labels
         # Shell offer identities and actions; none are presented as copy.
         "offers", "returnActivity", "match:", "invite:", "/match:", "/cancel", "online_input_delay", "netext_online_feel", "region", "country",

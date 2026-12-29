@@ -35,6 +35,11 @@ class Library:
     def complete_game_preview(self, preview, request=None):
         if (request is not None and request != self.library_request) or self.library_pending != "preview":
             return False
+        if isinstance(preview, dict) and preview.get("known_game"):
+            self.library_pending = ""
+            self.overlay = None
+            self.say(preview.get("message") or "@folder_saved")
+            return True
         if not isinstance(preview, dict) or not isinstance(preview.get("manifest"), dict):
             self.fail_game_request(request)
             return False
@@ -173,5 +178,5 @@ class Library:
             labels = ["@no", "@updates.install"]
         view["dialog"] = dict(title=title, text=text, options=[dict(label=label, index=index, focused=self.exit_focus == index)
                                                              for index, label in enumerate(labels)])
-        view["hint"] = "@dialog_hint"
+        view["hint"] = "" if kind == "library_source" else "@dialog_hint"
         view["prompts"] = [self.prompt("confirm", "@confirm"), self.prompt("right", "@switch"), self.prompt("back", "@cancel")]

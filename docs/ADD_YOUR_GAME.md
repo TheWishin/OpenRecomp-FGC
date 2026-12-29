@@ -6,7 +6,16 @@ that name in your latest stable GitHub release. The release asset is used only w
 file is missing. The Generic adapter needs no launcher code from you. The controller flow
 accepts `owner/repo` or a local folder containing that file.
 
-Before accepting a game, players see its author, source and required files, plus a warning:
+For games the launcher already knows, **Add a recomp > Add a game > Local folder** also accepts an existing
+TAG2 PC, T5DR Online or Tekken 4 folder without a public manifest. TAG2 PC must contain `Tag2Launcher.exe`,
+directly or in a folder one level inside the chosen folder (Windows' **Extract all** can make this extra level).
+T5DR Online and Tekken 4 use their existing game-folder checks. Accepting a recognized folder selects it for
+that game, shows its tile immediately and remembers it for the next start, just like **Build > Game folder**.
+If a remembered folder later goes missing, it is no longer treated as installed; TAG2's tile is hidden until
+its folder is selected again. Any other local folder still needs a valid `openrecomp-game.json`. Folder detection
+does not run programs from the chosen folder.
+
+Before accepting a public manifest, players see its author, source and required files, plus a warning:
 third-party games belong to their authors, not OpenRecomp-FGC. Preview fetches only bounded
 manifest metadata; it does not download a game. The launcher never imports or evaluates code
 from a public manifest. Only an explicit Start game action launches the game's executable.

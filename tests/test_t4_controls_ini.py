@@ -96,8 +96,8 @@ class Write(unittest.TestCase):
             for kind in ini.KINDS:
                 self.assertEqual(again.effective(player, kind), c.effective(player, kind))
         self.assertEqual((again.players[0].keyboard, again.players[0].pad), (True, 2))
-        self.assertIn("1 = X LB", c.text())
-        self.assertIn("3 = NONE", c.text())
+        self.assertIn("1 = x lb", c.text())       # unchanged spelling is kept
+        self.assertIn("CROSS = NONE", c.text())
         self.assertNotIn("2 = Y", c.text())                    # unchanged buttons are not written
 
     def test_a_default_model_writes_a_default_file(self):
