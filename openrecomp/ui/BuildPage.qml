@@ -149,12 +149,7 @@ Item {
                         objectName: "buildProgress"
                         width: parent.width; height: 18; color: "#24272C"; clip: true
                         Rectangle { visible: page.m.progress >= 0; height: parent.height; width: parent.width * Math.max(0, Math.min(1, page.m.progress)); color: page.statusColor(page.m.tone === "done" ? "done" : "work") }
-                        Rectangle {
-                            id: sweep
-                            visible: page.m.progress < 0
-                            height: parent.height; width: parent.width * 0.28; color: page.statusColor("work")
-                            NumberAnimation on x { running: sweep.visible && !page.root.reducedMotion; loops: Animation.Infinite; from: -sweep.width; to: sweep.parent.width; duration: 1600 }
-                        }
+                        UnknownBar { objectName: "buildProgressUnknown"; anchors.fill: parent; visible: page.m.progress < 0; tint: page.statusColor("work"); moving: visible && !!page.root.sweepActive }
                     }
                     Item {
                         width: parent.width; height: 30

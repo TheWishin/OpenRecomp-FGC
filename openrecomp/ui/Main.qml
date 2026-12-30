@@ -33,6 +33,8 @@ Window {
     readonly property string mono: "IBM Plex Mono"
     readonly property bool reducedMotion: !!v.reducedMotion
     readonly property bool motionActive: visible && active && visibility !== Window.Minimized && !(v.gameRunning || false)
+    // An unknown progress bar's sweep: while the window shows (focused or not), no game runs and motion is on
+    readonly property bool sweepActive: visible && visibility !== Window.Minimized && !(v.gameRunning || false) && !reducedMotion
     readonly property bool communityLobby: v.online.layout === "lobby" && v.online.chapter === "lobby"
     readonly property bool chatDocked: v.screen === "hub" && !!v.online.chatDocked
     readonly property real chatDockWidth: chatDocked ? ((v.online.chat || {}).open !== false ? 568 : 88) : 0
@@ -157,10 +159,11 @@ Window {
                         anchors.bottom: parent.bottom; width: parent.width; height: 4; color: win.line
                         Rectangle {
                             objectName: "headerProgressFill"
-                            width: parent.width * (headerProgress.p.fraction < 0 ? 0.35 : Math.max(0, Math.min(1, headerProgress.p.fraction || 0)))
+                            visible: !(headerProgress.p.fraction < 0)
+                            width: parent.width * Math.max(0, Math.min(1, headerProgress.p.fraction || 0))
                             height: parent.height; color: "#E6B450"
-                            opacity: headerProgress.p.fraction < 0 ? 0.7 : 1
                         }
+                        UnknownBar { objectName: "headerProgressUnknown"; anchors.fill: parent; visible: headerProgress.p.fraction < 0; tint: "#E6B450"; moving: visible && win.sweepActive }
                     }
                     TapHandler { id: headerProgressTap; onTapped: win.backend.openHeaderProgress() }
                     Interaction { handler: headerProgressTap; selected: false; name: [headerProgress.p.open || "", headerProgressText.text, headerProgressFigures.text].filter(s => s).join(". "); onActivated: win.backend.openHeaderProgress() }
@@ -228,11 +231,13 @@ Window {
                                 Rectangle {
                                     y: cardText.implicitHeight + 6; width: parent.width; height: 4; radius: 2; color: win.line
                                     Rectangle {
-                                        width: parent.width * (cardLine.p.fraction < 0 ? 0.35 : Math.max(0, Math.min(1, cardLine.p.fraction || 0)))
+                                        objectName: "progressLineFill"
+                                        visible: !(cardLine.p.fraction < 0)
+                                        width: parent.width * Math.max(0, Math.min(1, cardLine.p.fraction || 0))
                                         height: parent.height; radius: 2
                                         color: cardLine.p.state === "failed" ? Theme.error : cardLine.p.state === "done" ? Theme.success : Theme.readableAccent(win.v.accent)
-                                        opacity: cardLine.p.fraction < 0 ? 0.7 : 1
                                     }
+                                    UnknownBar { objectName: "progressLineUnknown"; anchors.fill: parent; visible: cardLine.p.fraction < 0; tint: Theme.readableAccent(win.v.accent); moving: visible && win.sweepActive }
                                 }
                                 TapHandler { id: cardTap; onTapped: win.backend.openProgress(cardLine.p.id) }
                                 Interaction { handler: cardTap; selected: false; onActivated: win.backend.openProgress(cardLine.p.id) }

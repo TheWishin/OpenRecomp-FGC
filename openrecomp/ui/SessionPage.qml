@@ -168,7 +168,7 @@ Item {
                     objectName: "sessionBusy"
                     visible: !!page.p.busy
                     width: parent.width; height: 4; color: page.root.line
-                    Rectangle { width: parent.width * 0.35; height: parent.height; color: Theme.readableAccent(page.root.v.accent) }
+                    UnknownBar { objectName: "sessionBusySweep"; anchors.fill: parent; tint: Theme.readableAccent(page.root.v.accent); moving: visible && !!page.root.sweepActive }
                 }
                 Repeater {
                     model: page.list(page.d.rows).length

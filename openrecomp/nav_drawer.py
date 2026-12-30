@@ -3,6 +3,36 @@ from . import i18n, ui_sound
 from .nav_game_setup import UPDATE_STEP_TEXT
 
 UPDATE_BUSY = ("checking", "installing", "waiting")
+ONLINE_IDLE = ("", "offline", "error", "kicked")
+ONLINE_ACTIVITY = ("searching", "ready", "ready_check", "matched", "match_found", "starting", "playing", "result", "result_sent")
+
+
+def setup_activity(state):
+    """The launcher waits for game setup too, even after the progress window was closed."""
+    for gid, st in state.items():
+        kind = {"checking": "check", "installing": "install", "updating": "update"}.get(st.get("phase"))
+        if kind:
+            return kind + ":" + gid
+    return ""
+
+
+def in_room(online):
+    """The player sits in a lobby room: adapters report their own room as `room`, a community room as
+    `community.room` (online_state)."""
+    community = online.get("community")
+    return bool(online.get("room") or (community.get("room") if isinstance(community, dict) else None))
+
+
+def lobby_activity(online, allow_lobby=False, strict=False):
+    """A known search or match phase, "online" for other requests, "room" for a lobby room, else "".
+    Only known phase names may go into the log.
+    Only being logged in is no activity (0.1.11): a remembered login logs in by itself, so the launcher's own update
+    waited for ever; a restart logs out cleanly and the remembered login logs in again.
+    allow_lobby: a game install/update may run in a room too (0.1.4). strict: logged in counts (the uninstall)."""
+    phase = online.get("phase", "offline")
+    if online.get("busy") or phase not in (ONLINE_IDLE[1:] if strict else ONLINE_IDLE + ("logged_in",)):
+        return phase if phase in ONLINE_ACTIVITY else "online"
+    return "room" if phase == "logged_in" and not allow_lobby and in_room(online) else ""
 
 
 class Drawer:
@@ -12,7 +42,7 @@ class Drawer:
                dict(id="motion", label="@motion", value="@motion_reduced" if self.reduced_motion else "@motion_full", motion=True, hint="@motion_hint")]
         phase = self.update_state.get("phase", "idle")
         update_hint = {"checking": "@updates.checking", "installing": "@updates.installing", "current": "@updates.current",
-                       "waiting": "@updates.waiting", "unconfigured": "@updates.unconfigured", "error": self.update_failure_key(),
+                       "waiting": self.update_waiting_key(), "unconfigured": "@updates.unconfigured", "error": self.update_failure_key(),
                        "cancelled": "@updates.cancelled", "ready": "@updates.ready"}.get(phase, "@updates.hint")
         if phase in UPDATE_BUSY:
             # While it runs the row shows where it is (the same line as the progress window)
@@ -122,19 +152,32 @@ class Drawer:
         self.hint_toggle(self.language, step)
 
     def _update_busy(self, allow_lobby=False):
-        """allow_lobby: a game install/update may run while logged in to a lobby (0.1.4); the launcher's own update
-        (it restarts the launcher) still waits."""
-        if getattr(self, "library_busy", False):
+        """What a restart of the launcher would break: a game, build, import or report that runs, a library change,
+        an online request, search or match, a lobby room. Only being logged in to a lobby is not busy (0.1.11:
+        lobby_activity). allow_lobby: a game install/update may run in a lobby room too (0.1.4)."""
+        if getattr(self, "library_busy", False) or self.overlay == "binding":
             return True
         for g in self.games:
             if (g.a.running() or g.a.build_state().get("running") or g.a.source_state().get("running")
                     or g.a.support_state().get("running")):
                 return True
-            online = g.a.online_state()
-            idle = ("", "offline", "error", "kicked") + (("logged_in",) if allow_lobby else ())
-            if online.get("busy") or online.get("phase", "offline") not in idle:
+            if lobby_activity(g.a.online_state(), allow_lobby):
                 return True
         return False
+
+    def _launcher_update_busy(self):
+        # Game setup may still run in the background after its progress dialog was hidden.
+        return self._update_busy() or bool(setup_activity(self.setup_state))
+
+    def update_waiting_key(self):
+        """What the downloaded update waits for, in words: a game, build or match to end, or another program of the
+        launcher's own folder to close (update_state "wait")."""
+        return "@updates.waiting_program" if self.update_state.get("wait") == "program" else "@updates.waiting"
+
+    def _restart_token(self):
+        """One "Restart to finish" prompt per downloaded version, and one more each time the update came back from
+        waiting for a game or match while the player is still in a lobby (update_state "again")."""
+        return (self.update_state.get("version", ""), self.update_state.get("again", 0))
 
     def update_failure_key(self):
         """The plain sentence for a failed launcher update: its reason in words (network, security check, free
@@ -148,7 +191,7 @@ class Drawer:
         if st.get("cancelling"):
             return "@setup.cancelling"
         if st.get("phase") == "waiting":
-            return "@updates.waiting"
+            return self.update_waiting_key()
         return self._setup_progress_text(st, UPDATE_STEP_TEXT)
 
     def poll_update(self):
@@ -160,11 +203,20 @@ class Drawer:
                 and self.update_state.get("phase") not in UPDATE_BUSY):
             self.overlay = None
             changed = True
-        version = str(self.update_state.get("version", ""))
-        if (self.update_state.get("phase") == "ready" and self.update_restart_asked != version and self.overlay is None
-                and not self._update_busy()):
-            # Downloaded and checked while nothing else runs: one prompt, never over another dialog or a running game
-            self.update_restart_asked = version
+        phase = self.update_state.get("phase")
+        if phase in ("cancelled", "error"):
+            self.update_restart_asked = ""      # a fresh download of the same version needs its own question
+        if self.update_retry and phase not in ("idle", "checking"):
+            # "Try again" after a failed update: the offer opens by itself once the check found the release
+            self.update_retry = False
+            if phase == "available" and self.overlay is None:
+                changed = self.offer_update(force=True) or changed
+        token = self._restart_token()
+        if (phase == "ready" and self.update_restart_asked != token and self.overlay is None
+                and not self._launcher_update_busy()):
+            # Downloaded and checked while nothing else runs (logged in to a lobby is fine): one prompt, never over
+            # another dialog or a running game. "Later" is not asked again unless the player opens it.
+            self.update_restart_asked = token
             self._ask("update_restart")
             changed = True
         return changed
@@ -180,7 +232,7 @@ class Drawer:
         if phase == "installing":
             return i18n.message("updates.home_installing", progress=self._update_progress_line())
         if phase == "waiting":
-            return "@updates.waiting"
+            return self.update_waiting_key()
         return ""
 
     def launcher_update_action(self):
@@ -203,13 +255,13 @@ class Drawer:
             self._ask("update_progress")
             return
         if phase == "ready":
-            self.update_restart_asked = ""
+            self.update_restart_asked = self._restart_token()
             self._ask("update_restart")
             return
         if phase == "available":
             self.overlay = None
             self.offer_update(force=True)     # also while a game runs: it downloads now, installs when closed
-        elif self._update_busy():
+        elif self._launcher_update_busy():
             self.say("@updates.busy")
             return
         elif (self.update_state.get("phase") == "current" and self.update_state.get("test_version")
@@ -226,7 +278,7 @@ class Drawer:
         """Offer once per session when the launcher is free; confirmation remains a separate action."""
         version = self.update_state.get("version", "")
         if (self.update_state.get("phase") != "available" or not version or self.overlay
-                or (self._update_busy() and not force) or (not force and self.update_offered == version)):
+                or (self._launcher_update_busy() and not force) or (not force and self.update_offered == version)):
             return False
         self.update_offered = self.update_version = version
         self._ask("update")

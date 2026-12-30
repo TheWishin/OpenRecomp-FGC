@@ -111,9 +111,15 @@ class Nav014(unittest.TestCase):
         nav = self.nav(Game5("t4"))
         nav.games[0].a.online_state = lambda: dict(phase="logged_in", busy=False)
         self.assertFalse(nav._update_busy(allow_lobby=True))     # a game install/update may run
-        self.assertTrue(nav._update_busy())                       # the launcher's own update (restart) waits
+        self.assertFalse(nav._update_busy())                      # 0.1.11: the launcher's own update too (it waited for ever)
+        nav.games[0].a.online_state = lambda: dict(phase="logged_in", busy=False, room=dict(id="r1"))
+        self.assertTrue(nav._update_busy())                       # in a lobby room the restart waits ...
+        self.assertFalse(nav._update_busy(allow_lobby=True))     # ... a game install/update does not
+        nav.games[0].a.online_state = lambda: dict(phase="logged_in", busy=True)
+        self.assertTrue(nav._update_busy())                       # a request in flight
         nav.games[0].a.online_state = lambda: dict(phase="matched", busy=False)
         self.assertTrue(nav._update_busy(allow_lobby=True))
+        self.assertTrue(nav._update_busy())
 
     def test_language_is_a_settings_row(self):
         nav = self.nav(Game5("t4"))

@@ -86,6 +86,34 @@ class T4Reports(unittest.TestCase):
                 self.assertIn(expected, data)
             self.assertEqual(json.loads(archive.read("build_identity.json"))["token"], "[private]")
 
+    def test_the_report_carries_the_launchers_own_update_steps(self):
+        """0.1.11: an update that does not install is diagnosed from openrecomp.log -- found, downloaded, what the
+        restart waited for, the helper's result -- and the problem report brings that file along."""
+        from openrecomp import manifest
+        from openrecomp.update_service import UpdateService
+        api = mock.Mock()
+        api.check_release.return_value = dict(version="v0.1.11", notes="", size=42)
+        activity = ["game:t4"]
+        service = UpdateService("fake-install", api=api, worker=lambda fn: fn(), ask_restart=True, quit=mock.Mock(),
+                                busy=lambda: activity[0], log=lambda text: manifest.log_line("launcher update: " + text))
+        service.check()
+        service.poll()
+        service.install()
+        service.poll()
+        service.apply()
+        service.poll()
+        activity[0] = ""
+        service.poll()
+        manifest.log_line("launcher update: the helper's result for v0.1.11: unchanged (program_open)")
+        with zipfile.ZipFile(self.build()) as archive:
+            log = archive.read("logs/launcher-2.log").decode()
+        for line in ("launcher update: found v0.1.11", "launcher update: v0.1.11: downloaded and checked",
+                     "launcher update: v0.1.11: restart asked for", "launcher update: v0.1.11: the restart waits for game:t4",
+                     "launcher update: v0.1.11: helper started, the launcher closes",
+                     "launcher update: the helper's result for v0.1.11: unchanged (program_open)"):
+            self.assertIn(line, log)
+        self.assertEqual(len([line for line in log.splitlines() if "launcher update:" in line]), 6)
+
     def test_only_allowlisted_text_and_latest_logs_are_collected(self):
         for name in ("disc.iso", "card.ps2", "generated.cpp", "runtime.exe", "game.bin", "settings.json", "screen.png"):
             self.write(self.root / "logs" / name, "excluded-fixture-marker")

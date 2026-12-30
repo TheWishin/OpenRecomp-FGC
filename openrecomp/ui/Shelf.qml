@@ -83,12 +83,20 @@ Item {
                     }
                     Item { width: 1; height: 12 }
                     Text {
-                        objectName: "shelfTileTitle"
+                        id: tileTitle; objectName: "shelfTileTitle"
+                        // Whole words: a word wider than the tile makes the title smaller (not below small text), only then it breaks.
+                        // Japanese and Chinese break between any two characters anyway.
+                        readonly property int basePx: Theme.px(tile.t.focused ? 64 : 28)
+                        Text {
+                            id: longestWord; visible: false; textFormat: Text.PlainText
+                            text: String(tile.t.name || "").split(/\s+/).filter(w => !/[\u3000-\u9fff]/.test(w)).reduce((a, w) => w.length > a.length ? w : a, "")
+                            font.family: shelf.root.display; font.weight: Font.Black; font.capitalization: Font.AllUppercase; font.pixelSize: Theme.px(tile.t.focused ? 64 : 28)
+                        }
                         textFormat: Text.PlainText; width: parent.width; text: tile.t.name || ""
-                        wrapMode: Text.WrapAnywhere; lineHeight: 0.95
+                        wrapMode: Text.Wrap; lineHeight: 0.95
                         color: tile.t.focused ? shelf.root.textC : shelf.root.muted
                         font.family: shelf.root.display; font.weight: Font.Black; font.capitalization: Font.AllUppercase
-                        font.pixelSize: Theme.px(tile.t.focused ? 64 : 28)
+                        font.pixelSize: Math.max(Theme.px(18), Math.min(basePx, Math.floor(basePx * width / Math.max(1, longestWord.implicitWidth))))
                     }
                     Text {
                         textFormat: Text.PlainText; width: parent.width; topPadding: 8; text: tile.t.subtitle || ""

@@ -356,7 +356,37 @@ class SecondaryCards(unittest.TestCase):
         self.assertTrue(error.isVisible())
         busy = self.named("sessionBusy")[0]
         self.assertTrue(busy.isVisible())
+        # 0.1.11: not a still bar of 35 % (it read as "stuck at 35 %"): a light that runs along the track
+        sweep = [item for item in scene_items(busy) if item.objectName() == "unknownBarSweep"][0]
+        self.assertTrue(sweep.isVisible())
+        seen = set()
+        for _ in range(8):
+            spin(50)
+            seen.add(round(sweep.x()))
+        self.assertGreater(len(seen), 3, seen)
+        self.assertFalse([item for item in busy.childItems() if item.objectName() != "sessionBusySweep"])
         self.assertFalse(self.named("primaryAction")[0].isVisible())
+
+    def test_the_failed_update_dialog_shows_its_text_and_three_answers_whole_in_every_language(self):
+        """0.1.11: the start after an update that was not installed. It stays until closed, so it must be readable."""
+        self.win.resize(960, 540)
+        for status, reason in (("unchanged", "program_open"), ("unchanged", "verify"), ("rolled_back", ""), ("rolled_back", "files")):
+            self.nav.update_failed_ask(status, reason)
+            for language in i18n.LANGUAGES:
+                for size in (100, 130):
+                    with self.subTest(status=status, language=language, size=size):
+                        self.nav.language, self.nav.text_size = language, size
+                        self.publish()
+                        card = self.named("dialogCard")[0]
+                        self.assertLess(card.height(), 856)                 # its text is not cut off
+                        self.assertLessEqual(card.y() + card.height(), 972)
+                        options = [item for item in self.named("dialogOption") if item.isVisible()]
+                        self.assertEqual(len(options), 3)
+                        for option in options:
+                            label = [item for item in option.childItems() if item.property("text")][0]
+                            self.assertFalse(label.property("truncated"), label.property("text"))
+        self.nav.language, self.nav.text_size = "en", 100
+        self.nav.overlay = None
 
     def test_dialog_is_a_bounded_card_with_focused_safe_answer(self):
         self.nav.act("back")

@@ -113,9 +113,18 @@ class LauncherUpdates(unittest.TestCase):
     def test_updates_wait_for_build_support_and_online_sessions(self):
         self.available()
         for method, state in (("build_state", dict(running=True)), ("support_state", dict(running=True)),
-                              ("online_state", dict(phase="logged_in"))):
-            with self.subTest(method=method), mock.patch.object(self.adapter, method, return_value=state):
+                              ("online_state", dict(phase="searching")), ("online_state", dict(phase="playing")),
+                              ("online_state", dict(phase="logged_in", busy=True)),
+                              ("online_state", dict(phase="logged_in", room=dict(id="r1")))):
+            with self.subTest(method=method, state=state), mock.patch.object(self.adapter, method, return_value=state):
                 self.assertFalse(self.nav.offer_update())
+
+    def test_a_lobby_login_alone_does_not_hold_the_offer(self):
+        # 0.1.11: a remembered login is logged in from the start on; the launcher's own update waited for ever
+        self.available()
+        with mock.patch.object(self.adapter, "online_state", return_value=dict(phase="logged_in", busy=False)):
+            self.assertTrue(self.nav.offer_update())
+        self.assertEqual((self.nav.overlay, self.nav.confirm_kind), ("dialog", "update"))
 
     def test_changed_offer_and_dry_run_cannot_install(self):
         self.available()

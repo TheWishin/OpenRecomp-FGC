@@ -201,6 +201,8 @@ class GameSetupBackend:
         pending = self.config.get("pending_game_update")
         if not isinstance(pending, dict) or self._setup is None:
             return False
+        if getattr(self.nav, "update_failure", None):
+            return False        # keep the game queued for the next restart after a failed launcher update
         gid = pending.get("game")
         st = self.setup.state.get(gid) or {}
         if st.get("phase") != "ready":

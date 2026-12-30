@@ -43,6 +43,8 @@ LOCK_OWNER = "owner.json"
 STALE_LOCK_AFTER = 900         # s: a lock without an owner record whose helper cannot be alive any more
 DOWNLOAD_RETRY_DELAYS = (5, 15, 30)
 CONFIRM_ENV = "OPENRECOMP_UPDATE_CONFIRM"
+RESTART_ENV = "OPENRECOMP_UPDATE_RESTART"   # the helper started this launcher: never "the update is being installed"
+NOTICE_SHOWN, NOTICE_MAX = 4, 60            # s: how long that sentence stays at least and at most
 TEST_ENV, TEST_KEY_ENV = "OPENRECOMP_RELEASES_TEST", "OPENRECOMP_RELEASES_TEST_KEY"
 MAX_ZIP = 1024 * 1024 * 1024
 MAX_UNPACKED = 3 * MAX_ZIP
@@ -50,6 +52,12 @@ ARCHIVE_TOP = "OpenRecomp-FGC"          # the zip's program folder, the same nam
 RUNTIME = "portable"                    # the private Python inside the program folder
 PROGRAM_ITEMS = ("portable", "openrecomp", "games", "docs", "LICENSE", "README.md", "requirements.txt",
                  "run.cmd", "release.json")
+# The order of the exchange. Every item leaves and is replaced at once (_swap), so the folder never waits half empty.
+# `portable` is what the start icon starts: it goes after everything a busy file can hold up. release.json is the very
+# last: while it still names the old version, a launcher started after a cut-off exchange offers the update again, and
+# the next helper puts the old files back first. The way back begins with it for the same reason and ends with `portable`.
+SWAP_ORDER = ("docs", "LICENSE", "README.md", "requirements.txt", "run.cmd", "games", "openrecomp", RUNTIME, "release.json")
+BACK_ORDER = SWAP_ORDER[-1:] + SWAP_ORDER[:-1]
 REQUIRED_ITEMS = ("portable/pythonw.exe", "portable/python312._pth", "openrecomp/__main__.py", "openrecomp/app.py",
                   "run.cmd", "release.json")
 LOOSE_FILES = ("START_HERE.txt", "START_HIER.txt", "BUNDLE.txt",   # beside the folder in the zip; never installed
@@ -880,10 +888,11 @@ def _lock_stale(lock, alive=None, now=None):
     return age >= STALE_LOCK_AFTER
 
 
-def _take_lock(lock):
+def _take_lock(lock, transaction=""):
     lock.mkdir()
     try:
-        (lock / LOCK_OWNER).write_text(json.dumps(dict(pid=os.getpid(), started=pid_started(os.getpid()))), encoding="utf-8")
+        (lock / LOCK_OWNER).write_text(json.dumps(dict(pid=os.getpid(), started=pid_started(os.getpid()),
+                                                       transaction=transaction)), encoding="utf-8")
     except OSError:
         pass
 
@@ -894,6 +903,78 @@ def _drop_lock(lock):
     except OSError:
         pass
     lock.rmdir()
+
+
+def installing(root, alive=None, now=None):
+    """The start of a launcher: the transaction a LIVING helper works on right now, else None. Only its own record in
+    apply.lock counts (pid + start time of the process): a dead helper's lock, a pid Windows gave to another program, a
+    lock without a record or older than any helper lives never keep the launcher from starting. Neither does a helper
+    that is done (result or confirmed start written), nor the start this launcher owes to the helper itself."""
+    if os.environ.get(CONFIRM_ENV) or os.environ.get(RESTART_ENV):
+        return None
+    try:
+        lock = _work_root(root) / "apply.lock"
+        owner = _json(lock / LOCK_OWNER)
+        pid, name = int(owner.get("pid") or 0), str(owner.get("transaction") or "")
+        if (pid <= 0 or pid == os.getpid() or not re.fullmatch(r"[0-9a-f]{24}", name)
+                or not (alive or _pid_alive)(pid) or pid_started(pid) != owner.get("started")
+                or (time.time() if now is None else now) - lock.stat().st_mtime >= STALE_LOCK_AFTER):
+            return None
+        transaction = lock.parent / name
+        if not transaction.is_dir() or any((transaction / done).exists() for done in ("confirmed.json", "result.json")):
+            return None
+        return transaction
+    except (OSError, UpdateError, ValueError, TypeError, AttributeError):
+        return None
+
+
+def hold_start(root, spawn=subprocess.Popen):
+    """The player started the launcher again while its update is being installed: this launcher must be gone at once, the
+    helper waits for every program of the folder. True = end now. The helper's own private
+    Python shows one sentence, from the update folder, so nothing of the program is kept busy."""
+    transaction = installing(root)
+    if transaction is None:
+        return False
+    runner = transaction / "runner"
+    flags = 0x00000008 | 0x00000200 if os.name == "nt" else 0
+    try:
+        from . import i18n, manifest        # only a launcher comes here; the helper's copy runs without the package
+        text = i18n.text(manifest.load_config().get("language"), "updates.being_installed")
+        manifest.log_line("launcher update: started again while it is being installed: said so and closed")
+        spawn([str(runner / RUNTIME / "pythonw.exe"), "-I", "-B", str(runner / "updater.py"), "--notice", str(transaction), text],
+              cwd=runner, creationflags=flags, close_fds=True)
+    except (OSError, ValueError):
+        pass                    # without the sentence, but never in the way of the update
+    return True
+
+
+def _notice_over(transaction, shown):
+    """The sentence goes when the launcher is about to open (every file is in its place) or the helper is done."""
+    if shown >= NOTICE_MAX:
+        return True
+    return shown >= NOTICE_SHOWN and (not (transaction.parent / "apply.lock").exists()
+                                      or not (transaction / "new" / SWAP_ORDER[-1]).exists())
+
+
+def show_notice(transaction, text):
+    """Runs in the update folder's private Python (no Qt there): one Windows message box, however often the player
+    starts the launcher; it closes by itself."""
+    if os.name != "nt":
+        return
+    kernel, user = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.WinDLL("user32")
+    kernel.CreateMutexW.restype = ctypes.c_void_p
+    _only_one = kernel.CreateMutexW(None, False, "Local\\OpenRecomp-FGC-update-notice")
+    if ctypes.get_last_error() == 183:          # ERROR_ALREADY_EXISTS: the sentence is on the screen already
+        return
+    begin = time.monotonic()
+
+    def watch():
+        while not _notice_over(Path(transaction), time.monotonic() - begin):
+            time.sleep(0.25)
+        os._exit(0)
+    threading.Thread(target=watch, daemon=True).start()
+    user.SetProcessDPIAware()
+    user.MessageBoxW(None, str(text), "OpenRecomp-FGC", 0x40 | 0x10000 | 0x40000)    # information, to the front, on top
 
 
 def _transaction_status(transaction):
@@ -941,10 +1022,9 @@ def _recover_stale(work, root, move=os.replace):
         if items and not whole:
             discard = transaction / "discard"
             discard.mkdir(exist_ok=True)
-            for item in items:
-                if (root / item).exists():
-                    move(root / item, discard / item)
-                move(backup / item, root / item)
+            for item in BACK_ORDER:
+                if item in items:
+                    _swap(root, item, discard, backup, move, attempts=1)
             status = "rolled_back"
         (transaction / "consumed.json").write_text(json.dumps(dict(status=status)), encoding="utf-8")
         try:
@@ -970,6 +1050,12 @@ def release_stale_lock(root, alive=None, now=None):
         return False
 
 
+def running_programs(root):
+    """Programs other than this one that run from the launcher's folder: a second window, one of its tools. The
+    launcher looks before it quits for its update (update_service): the helper would wait for them and give up."""
+    return _install_processes(root)
+
+
 def _install_processes(root):
     """Check visible Windows processes; locked program files also make the swap roll back."""
     if os.name != "nt":
@@ -983,7 +1069,6 @@ def _install_processes(root):
     kernel.OpenProcess.restype = ctypes.c_void_p
     kernel.CloseHandle.argtypes = [ctypes.c_void_p]
     kernel.QueryFullProcessImageNameW.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_ulong)]
-    kernel.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
     found = []
     root = str(Path(root).resolve()).casefold() + os.sep
     for pid in pids[:size.value // ctypes.sizeof(ctypes.c_ulong)]:
@@ -995,10 +1080,10 @@ def _install_processes(root):
         try:
             buffer, count = ctypes.create_unicode_buffer(32768), ctypes.c_ulong(32768)
             if not kernel.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(count)):
-                exit_code = ctypes.c_ulong()
-                if kernel.GetExitCodeProcess(handle, ctypes.byref(exit_code)) and exit_code.value != 259:
-                    continue  # A process may exit after EnumProcesses/OpenProcess.
-                raise UpdateError("Cannot inspect a running program file.")
+                # No image path: a process that ended since EnumProcesses, or a live one Windows gives none for
+                # (some of its own system processes). Neither is known to run a file of this folder, and a file in
+                # use still makes the exchange roll back. Giving up here stopped the whole update (0.1.11).
+                continue
             if buffer.value.casefold().startswith(root):
                 found.append(pid)
         finally:
@@ -1010,6 +1095,7 @@ def _restart(root, marker=None, args=()):
     """Start the launcher the way Setup's shortcut does: its private pythonw, -B -m openrecomp, in its folder."""
     env = dict(os.environ)
     env.pop(CONFIRM_ENV, None)
+    env[RESTART_ENV] = "1"          # the helper still holds its lock when this launcher looks
     if marker:
         env[CONFIRM_ENV] = json.dumps(marker)
     return subprocess.Popen([str(Path(root) / RUNTIME / "pythonw.exe"), "-B", "-m", "openrecomp", *launcher_args(list(args))],
@@ -1033,7 +1119,7 @@ def apply_plan(plan_path, *, wait=CONFIRM_WAIT, alive=_pid_alive, processes=_ins
     plan_path, _plan, _root, _staged, transaction = _validated_plan(plan_path)
     lock = transaction.parent / "apply.lock"
     try:
-        _take_lock(lock)
+        _take_lock(lock, transaction.name)
     except FileExistsError:
         # A helper that was killed (PC switched off mid-update) left its lock: it must not refuse every later update.
         if not _lock_stale(lock):
@@ -1041,7 +1127,7 @@ def apply_plan(plan_path, *, wait=CONFIRM_WAIT, alive=_pid_alive, processes=_ins
         try:
             _recover_stale(transaction.parent, _root, move)
             _drop_lock(lock)
-            _take_lock(lock)
+            _take_lock(lock, transaction.name)
         except OSError:
             raise UpdateError("An interrupted update could not be put back; close programs using the launcher folder.") from None
     release_lock = False
@@ -1058,9 +1144,65 @@ def apply_plan(plan_path, *, wait=CONFIRM_WAIT, alive=_pid_alive, processes=_ins
             _drop_lock(lock)
 
 
-def _write_result(transaction, status, version):
+def _swap(root, item, away, source, move, sleep=time.sleep, attempts=6):
+    """One item of the program folder leaves for `away` and the one in `source` takes its place, directly after each
+    other. A busy file (another program, a virus scan) makes it try again -- after what had already left is back, so
+    the item is never missing while the helper waits."""
+    here = root / item
+    for attempt in range(attempts):
+        left = False
+        try:
+            if here.exists():
+                move(here, away / item)
+                left = True
+            if (source / item).exists():
+                move(source / item, here)
+            return
+        except OSError as error:
+            if left:
+                _move_back(away / item, here, move, sleep, attempts)
+            if attempt == attempts - 1 or getattr(error, "winerror", None) not in (5, 32, 33):
+                raise
+        sleep(0.25 * 2 ** attempt)
+
+
+def _move_back(source, target, move, sleep, attempts):
+    for attempt in range(attempts):
+        try:
+            return move(source, target)
+        except OSError as error:
+            if attempt == attempts - 1 or getattr(error, "winerror", None) not in (5, 32, 33):
+                raise
+        sleep(0.25 * 2 ** attempt)
+
+
+def _probe_write(root, name):
+    """The exchange moves the program's files and folders out of its folder and the new ones in. A folder that lets
+    things out but takes nothing in (new files refused: rights, a protection program) would be left empty, and the
+    way back is closed the same way. So before anything moves: can a file and a folder be made here?"""
+    folder, file = root / (".update-" + name), root / (".update-" + name + ".tmp")
     try:
-        (transaction / "result.json").write_text(json.dumps(dict(status=status, version=version)), encoding="utf-8")
+        folder.mkdir()
+        with open(file, "xb"):
+            pass
+    finally:
+        for path, remove in ((file, os.remove), (folder, os.rmdir)):
+            try:
+                remove(path)
+            except OSError:
+                pass
+
+
+def _write_result(transaction, status, version, reason=""):
+    """reason (0.1.11): one short word for the launcher's next start. Why the exchange never started: launcher_open,
+    program_open, verify, files (the program folder takes no new files), other. With rolled_back / recovery_required:
+    files when a file could not be moved (in use, no rights); none when the new launcher did not confirm its start.
+    Never a path or a name; older launchers ignore it."""
+    result = dict(status=status, version=version)
+    if reason:
+        result["reason"] = reason
+    try:
+        (transaction / "result.json").write_text(json.dumps(result), encoding="utf-8")
     except OSError:
         pass  # Reporting must not interrupt a completed update or recovery.
 
@@ -1072,12 +1214,17 @@ def _apply_plan(plan_path, *, wait, alive, processes, restart, move, sleep):
         args = plan.get("args") if isinstance(plan.get("args"), list) else []
         restart = lambda where, marker=None: _restart(where, marker, args)  # noqa: E731
     backup = transaction / "backup"
+    why = "other"           # the word result.json gets when the exchange never starts
 
     def idle():
+        nonlocal why
         while True:
             try:
-                busy = alive(plan["pid"]) or processes(root)
+                launcher = alive(plan["pid"])
+                busy = launcher or processes(root)
+                why = "launcher_open" if launcher else "program_open" if busy else "other"
             except (OSError, UpdateError):
+                why = "other"
                 if time.monotonic() >= end:
                     raise
                 busy = True  # An exiting process can disappear during inspection.
@@ -1087,49 +1234,43 @@ def _apply_plan(plan_path, *, wait, alive, processes, restart, move, sleep):
                 raise UpdateError("The launcher installation is still in use.")
             sleep(0.1)
 
-    def exchange(source, target):
-        for attempt in range(4):
-            try:
-                move(source, target)
-                return
-            except OSError as error:
-                if attempt == 3 or getattr(error, "winerror", None) not in (5, 32, 33):
-                    raise
-                sleep(0.25 * 2 ** attempt)
-
     try:
         _check_user_home(root)
+        why = "verify"          # the staged files changed or went away since the launcher checked them
         _manifest(staged, plan, configured_channel())
+        why = "other"
         end = time.monotonic() + wait
         idle()
         _require_upgrade(root, plan)
+        why = "verify"
         _verify_staged(staged, plan, configured_channel())
+        why = "other"
         idle()
+        why = "files"
+        _probe_write(root, transaction.name[:12])
+        why = "other"
         backup.mkdir()
     except Exception as failure:
-        _write_result(transaction, "unchanged", plan["version"])
+        _write_result(transaction, "unchanged", plan["version"], why)
         if not alive(plan["pid"]):
             try:
                 restart(root)
             except Exception as error:
                 raise UpdateError("The previous launcher is unchanged, but could not be restarted.", safe_to_unlock=True) from error
         raise UpdateError("The update could not start; the previous launcher is unchanged.", safe_to_unlock=True) from failure
-    old, new = [], []
+    fresh = [item for item in SWAP_ORDER if (staged / item).exists() and not (root / item).exists()]
     marker = transaction / "confirmed.json"
     proc = None
+    why = "files"           # until every file is in its place: a failure here is a file that could not be moved
     try:
-        for item in PROGRAM_ITEMS:
-            if (root / item).exists():
-                exchange(root / item, backup / item)
-                old.append(item)
-        for item in PROGRAM_ITEMS:
-            if (staged / item).exists():
-                exchange(staged / item, root / item)
-                new.append(item)
+        for item in SWAP_ORDER:
+            _swap(root, item, backup, staged, move, sleep)
+        why = ""
         _manifest(root, plan, configured_channel())
         proc = restart(root, dict(path=str(marker), token=plan["token"]))
         end = time.monotonic() + wait
         while time.monotonic() < end:
+            ended = proc.poll() is not None     # looked at first: a launcher the player closed confirms, then ends
             try:
                 confirmed = marker.exists() and _json(marker).get("token") == plan["token"]
             except (OSError, ValueError, AttributeError):
@@ -1141,7 +1282,7 @@ def _apply_plan(plan_path, *, wait, alive, processes, restart, move, sleep):
                 except Exception:  # noqa: BLE001 -- Setup's bookkeeping never undoes a healthy update
                     pass
                 return True
-            if proc.poll() is not None:
+            if ended:
                 break
             sleep(0.1)
         raise UpdateError("The new launcher did not confirm a healthy start.")
@@ -1154,18 +1295,14 @@ def _apply_plan(plan_path, *, wait, alive, processes, restart, move, sleep):
             except Exception as error:
                 problems.append(error)
         # Keep a backup on any restoration failure; never destroy the only old copy.
-        for item in reversed(new):
+        for item in BACK_ORDER:
             try:
-                exchange(root / item, staged / item)
-            except OSError as error:
-                problems.append(error)
-        for item in reversed(old):
-            try:
-                exchange(backup / item, root / item)
+                if (backup / item).exists() or (item in fresh and (root / item).exists()):
+                    _swap(root, item, staged, backup, move, sleep)
             except OSError as error:
                 problems.append(error)
         status = "recovery_required" if problems else "rolled_back"
-        _write_result(transaction, status, plan["version"])
+        _write_result(transaction, status, plan["version"], why)
         if problems:
             raise UpdateError("The update failed. Recovery copies were kept beside the installation; close programs using it before restoring the backup.") from failure
         try:
@@ -1227,6 +1364,8 @@ def follow_setup(root, version):
 
 
 def confirm_startup(root):
+    """The new launcher is healthy: it ran for CONFIRM_AFTER_MS, or the player closed it normally after its window was
+    on the screen (app.confirm_on_close). Until then the helper waits, and puts the old version back when it ends."""
     raw = os.environ.get(CONFIRM_ENV)
     if not raw:
         return False
@@ -1331,5 +1470,7 @@ if __name__ == "__main__":
             apply_plan(sys.argv[2])
         except Exception:
             sys.exit(1)
+    elif len(sys.argv) == 4 and sys.argv[1] == "--notice":
+        show_notice(sys.argv[2], sys.argv[3])
     else:
         sys.exit(2)

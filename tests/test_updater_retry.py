@@ -150,12 +150,12 @@ class ApplyRetry(unittest.TestCase):
         with mock.patch.object(u, "configured_channel", return_value=self.channel):
             self.assertTrue(u.apply_plan(path, wait=1, alive=lambda pid: False, processes=lambda root: [],
                                          restart=restart, move=move, sleep=pauses.append))
-        self.assertEqual(calls[:2], ["portable", "portable"])
+        self.assertEqual(calls[:2], ["run.cmd", "run.cmd"])         # nothing left its place before the retry
         self.assertTrue(pauses)
         self.assertEqual(restart.call_count, 1)
         self.assertEqual((self.root / "settings.json").read_text(), "player settings")
 
-    def test_persistent_windows_lock_stops_after_three_pauses_and_keeps_settings(self):
+    def test_persistent_windows_lock_stops_after_five_pauses_and_keeps_settings(self):
         path, _ = self.transaction()
         error = PermissionError("persistent sharing violation")
         error.winerror = 32
@@ -163,15 +163,18 @@ class ApplyRetry(unittest.TestCase):
         with mock.patch.object(u, "configured_channel", return_value=self.channel), self.assertRaises(u.UpdateError):
             u.apply_plan(path, wait=1, alive=lambda pid: False, processes=lambda root: [],
                          restart=self.confirmed, move=move, sleep=pause)
-        self.assertEqual(move.call_count, 4)
-        self.assertEqual([call.args[0] for call in pause.call_args_list], [0.25, 0.5, 1.0])
+        self.assertEqual(move.call_count, 6)
+        self.assertEqual([call.args[0] for call in pause.call_args_list], [0.25, 0.5, 1.0, 2.0, 4.0])
         self.assertEqual(u.local_version(self.root), "v1.0.0")
         self.assertEqual((self.root / "settings.json").read_text(), "player settings")
         self.assertFalse((path.parent.parent / "apply.lock").exists())
 
 
 class ProcessScan(unittest.TestCase):
-    def test_an_exited_process_during_image_query_is_safe_but_live_unknown_is_not(self):
+    def test_a_process_without_an_image_path_is_skipped_whether_it_exited_or_lives(self):
+        """0.1.11: Windows gives no image path for some of its own live processes ("Registry", "Memory Compression",
+        "Secure System") that an administrator's launcher can open. The helper gave up on them ("unchanged") and
+        every update of such a player failed. None of them runs a file of the launcher's folder: skipped."""
         for code in (0, 259):
             with self.subTest(exit_code=code):
                 kernel, psapi = mock.Mock(), mock.Mock()
@@ -179,7 +182,7 @@ class ProcessScan(unittest.TestCase):
                     pids[0] = 321
                     u.ctypes.cast(size, u.ctypes.POINTER(u.ctypes.c_ulong))[0] = u.ctypes.sizeof(u.ctypes.c_ulong)
                     return 1
-                def exit_code(handle, output):
+                def exit_code(handle, output):                      # 259 = still running
                     u.ctypes.cast(output, u.ctypes.POINTER(u.ctypes.c_ulong))[0] = code
                     return 1
                 psapi.EnumProcesses.side_effect = enumerate_processes
@@ -189,12 +192,34 @@ class ProcessScan(unittest.TestCase):
                 with mock.patch.object(u.os, "name", "nt"), \
                         mock.patch.object(u.ctypes, "WinDLL", side_effect=lambda name, **kw: psapi if name == "psapi" else kernel,
                                           create=True):
-                    if code == 0:
-                        self.assertEqual(u._install_processes(Path.cwd()), [])
-                    else:
-                        with self.assertRaises(u.UpdateError):
-                            u._install_processes(Path.cwd())
+                    self.assertEqual(u._install_processes(Path.cwd()), [])
                 kernel.CloseHandle.assert_called_once_with(900)
+
+    def test_a_program_of_the_folder_is_still_found_beside_a_process_without_an_image_path(self):
+        root = Path.cwd()
+        images = {321: None, 322: str(root / "runtime" / "pythonw.exe"), 323: str(root.parent / "elsewhere" / "tool.exe")}
+        kernel, psapi = mock.Mock(), mock.Mock()
+
+        def enumerate_processes(pids, capacity, size):
+            for index, pid in enumerate(images):
+                pids[index] = pid
+            u.ctypes.cast(size, u.ctypes.POINTER(u.ctypes.c_ulong))[0] = len(images) * u.ctypes.sizeof(u.ctypes.c_ulong)
+            return 1
+
+        def image(handle, flags, buffer, count):
+            if images[handle] is None:
+                return 0
+            buffer.value = images[handle]
+            return 1
+        psapi.EnumProcesses.side_effect = enumerate_processes
+        kernel.OpenProcess.side_effect = lambda access, inherit, pid: pid
+        kernel.QueryFullProcessImageNameW.side_effect = image
+        with mock.patch.object(u.os, "name", "nt"), \
+                mock.patch.object(u.ctypes, "WinDLL", side_effect=lambda name, **kw: psapi if name == "psapi" else kernel,
+                                  create=True):
+            self.assertEqual(u._install_processes(root), [322])
+            self.assertEqual(u.running_programs(root), [322])
+        self.assertEqual(kernel.CloseHandle.call_count, 6)                  # every handle is closed, both scans
 
 
 if __name__ == "__main__":

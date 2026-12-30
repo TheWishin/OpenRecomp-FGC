@@ -65,11 +65,13 @@ class HistoricalUpdater(unittest.TestCase):
         self.server = subprocess.Popen([sys.executable, "-B", str(ROOT / "tools/fake_github.py"),
                                         str(spec_path), str(port_path)], cwd=ROOT, stdout=log, stderr=log)
         self.addCleanup(self.stop_server)
-        end = time.monotonic() + 10
-        while not port_path.exists() and self.server.poll() is None and time.monotonic() < end:
+        end = time.monotonic() + 30
+        self.base = ""
+        while not self.base and self.server.poll() is None and time.monotonic() < end:
             time.sleep(0.01)
-        self.assertTrue(port_path.exists(), "loopback fixture did not start")
-        self.base = port_path.read_text(encoding="ascii")
+            if port_path.exists():           # made first, written a moment later: an empty read is "not yet"
+                self.base = port_path.read_text(encoding="ascii")
+        self.assertTrue(self.base, "loopback fixture did not start")
         self.assertTrue(self.base.startswith("http://127.0.0.1:"))
         self.enterContext(mock.patch.dict(os.environ, OPENRECOMP_RELEASES_TEST=self.base,
                                           OPENRECOMP_RELEASES_TEST_KEY=rf.public_key().hex()))

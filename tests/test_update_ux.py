@@ -31,7 +31,12 @@ NEW_KEYS = ("updates.waiting", "updates.ready", "updates.queued", "updates.resta
             "setup.err_replace", "setup.cancelled", "setup.cancelled_install", "setup.installing_wait", "setup.ok_wait", "setup.done_update",
             "setup.done_install", "setup.step_check", "updates.cancelled", "updates.err_network", "updates.err_verify",
             "updates.err_space", "updates.progress_title", "updates.progress_text", "updates.step_lookup",
-            "updates.step_prepare", "updates.step_restart", "updates.running_hint", "updates.cancel_hint")
+            "updates.step_prepare", "updates.step_restart", "updates.running_hint", "updates.cancel_hint",
+            # 0.1.11: what a downloaded update waits for, and the start after an update that was not installed
+            "updates.waiting_program", "updates.bar_ready", "updates.bar_waiting", "updates.bar_program", "updates.failed_title",
+            "updates.failed_text", "updates.failed_hint", "updates.why_launcher_open", "updates.why_program_open",
+            "updates.why_verify", "updates.why_files", "updates.why_other", "updates.why_rolled_back", "updates.try_again",
+            "updates.download_page", "updates.opening_page")
 
 
 class StalledResponse:
@@ -909,6 +914,155 @@ class QueuedUpdate(unittest.TestCase):
         nav.overlay = None
         self.assertTrue(nav.poll_update())
         self.assertEqual(nav.confirm_kind, "update_restart")
+
+
+class LoggedInToALobby(unittest.TestCase):
+    """0.1.11 (a player's report): with a remembered login the launcher is logged in to a lobby all the time, and its
+    own update counted that as busy: the check was refused, the restart never asked. Logged in alone holds nothing."""
+
+    def nav(self, online=None, **kw):
+        self.setup = Setup()
+        self.checks, self.installs, self.applied = [], [], []
+        game = Game5("t5dr")
+        game.online_state = lambda: dict(online or dict(phase="logged_in", busy=False))
+        nav = Nav([Game(game.m, game)], language="en", on_setup=self.setup,
+                  on_update_check=lambda: self.checks.append(1), on_update_install=lambda: self.installs.append(1) or True,
+                  **kw)
+        nav.on_update_apply = lambda: self.applied.append(1) or True
+        return nav
+
+    def test_check_for_launcher_updates_and_the_offer_work_while_logged_in(self):
+        nav = self.nav()
+        nav._check_update()
+        self.assertEqual(self.checks, [1])                              # 0.1.10: "Close games, builds and online ..."
+        self.assertEqual(nav.toast, "")
+        nav.update_state = dict(phase="available", version="v1.2.3", notes="", size=5)
+        self.assertTrue(nav.offer_update())
+        self.assertEqual((nav.overlay, nav.confirm_kind), ("dialog", "update"))
+        nav.act("right", device="xbox")
+        nav.act("confirm", device="xbox")
+        self.assertEqual(self.installs, [1])
+        self.assertEqual(nav.toast, "")                                 # no "installs when you close the game"
+
+    def test_the_check_is_still_refused_during_a_match_and_in_a_room(self):
+        for online in (dict(phase="playing"), dict(phase="logged_in", busy=False, room=dict(id="r1"))):
+            with self.subTest(online=online):
+                nav = self.nav(online)
+                nav._check_update()
+                self.assertEqual(self.checks, [])
+                self.assertEqual(text(nav, nav.toast), "Close games, builds and online sessions before updating.")
+
+    def test_background_game_setup_defers_the_launcher_prompt_until_idle(self):
+        for phase in ("checking", "installing", "updating"):
+            with self.subTest(phase=phase):
+                nav = self.nav()
+                nav.setup_state = {"t5dr": dict(phase=phase)}
+                nav._check_update()
+                self.assertEqual(self.checks, [])
+                nav.update_state = dict(phase="available", version="v1.2.3")
+                self.assertFalse(nav.offer_update())
+                nav.update_state["phase"] = "ready"
+                self.assertFalse(nav.poll_update())
+                self.assertIsNone(nav.overlay)
+                nav.setup_state["t5dr"]["phase"] = "ready"
+                self.assertTrue(nav.poll_update())
+                self.assertEqual(nav.confirm_kind, "update_restart")
+
+    def test_binding_holds_the_restart_until_the_conflict_is_answered(self):
+        nav = self.nav()
+        nav.overlay = "binding"
+        for state in ("waiting", "test", "conflict"):
+            nav.binding_result = dict(state=state)
+            self.assertTrue(nav._update_busy())
+        nav.overlay = None
+        self.assertFalse(nav._update_busy())
+
+    def test_restart_to_finish_is_asked_while_logged_in_and_restart_now_applies(self):
+        nav = self.nav()
+        nav.update_state = dict(phase="ready", version="v1.2.3", again=0)
+        self.assertTrue(nav.poll_update())
+        self.assertEqual((nav.overlay, nav.confirm_kind), ("dialog", "update_restart"))
+        nav.act("right", device="xbox")
+        nav.act("confirm", device="xbox")
+        self.assertEqual(self.applied, [1])
+
+    def test_later_is_not_asked_again_but_an_update_that_came_back_from_waiting_asks_once_more(self):
+        nav = self.nav()
+        nav.update_state = dict(phase="ready", version="v1.2.3", again=0)
+        nav.poll_update()
+        nav.act("back", device="xbox")                                  # Later
+        self.assertFalse(nav.poll_update())
+        nav._check_update()                                             # the player opens it
+        self.assertEqual(nav.confirm_kind, "update_restart")
+        nav.act("confirm", device="xbox")                               # Later
+        self.assertFalse(nav.poll_update())                             # 0.1.10 asked again here
+        self.assertIsNone(nav.overlay)
+        nav.update_state = dict(phase="ready", version="v1.2.3", again=1)    # the match it waited for is over
+        self.assertTrue(nav.poll_update())
+        self.assertEqual(nav.confirm_kind, "update_restart")
+        nav.act("back", device="xbox")
+        self.assertFalse(nav.poll_update())
+
+    def test_a_new_download_after_cancelling_a_wait_asks_even_for_the_same_version(self):
+        nav = self.nav()
+        nav.update_state = dict(phase="ready", version="v1.2.3")
+        self.assertTrue(nav.poll_update())
+        nav.act("right")
+        nav.act("confirm")
+        for phase in ("waiting", "cancelled", "installing"):
+            nav.update_state["phase"] = phase
+            nav.poll_update()
+        nav.update_state["phase"] = "ready"
+        self.assertTrue(nav.poll_update())
+        self.assertEqual((nav.overlay, nav.confirm_kind), ("dialog", "update_restart"))
+
+    def test_a_game_update_that_needs_a_newer_launcher_and_the_rebuild_run_while_logged_in(self):
+        nav = self.nav()
+        nav.setup_state = {"t5dr": dict(phase="ready", needs_launcher="0.1.11")}
+        nav.setup_game = "t5dr"
+        nav._ask("setup_needs_launcher")
+        nav.exit_focus = 1
+        nav.act("confirm", device="xbox")
+        self.assertIn(("update_all", "t5dr", "0.1.11"), self.setup.calls)       # 0.1.10: "Wait until ..."
+        nav = self.nav()
+        built = []
+        nav._start_build = built.append
+        nav.setup_auto_build("t5dr")
+        self.assertEqual([g.id for g in built], ["t5dr"])
+        self.assertEqual(nav.toast, "@setup.rebuild_auto")              # 0.1.10: "@setup.rebuild_hint", nothing built
+
+    def test_the_bars_of_a_downloaded_update_are_full_and_say_what_it_waits_for(self):
+        nav = self.nav()
+        nav.update_state = dict(phase="waiting", version="v1.2.3", step="", done=0, total=0, can_cancel=True, wait="activity")
+        nav.poll_update()
+        bar = nav.view()["headerProgress"]
+        self.assertEqual((bar["fraction"], bar["percent"]), (1.0, ""))  # 0.1.10: -1, drawn as a bar of 35 %
+        self.assertEqual(text(nav, bar["step"]), "Waiting to restart")
+        line = nav.view()["progressCard"]["lines"][0]
+        self.assertEqual((line["fraction"], text(nav, line["text"])),
+                         (1.0, "Waiting to restart"))
+        nav.update_state = dict(nav.update_state, wait="program")
+        self.assertEqual(text(nav, nav.view()["headerProgress"]["step"]), "Close other window or tool")
+        row = next(item for item in nav._drawer_items() if item["id"] == "updates")
+        self.assertIn("still open", text(nav, row["hint"]))
+        nav.update_state = dict(phase="ready", version="v1.2.3", again=0)
+        nav.poll_update()
+        nav.overlay = None                                              # the restart question was answered with Later
+        line = nav.view()["progressCard"]["lines"][0]
+        self.assertEqual((line["state"], line["fraction"]), ("done", 1.0))
+        self.assertEqual(text(nav, line["text"]), "Update ready. Restart")
+
+    def test_the_new_texts_are_short_plain_and_german_says_du(self):
+        import re
+        for code in i18n.LANGUAGES:
+            catalog = i18n.catalog(code)
+            for key in NEW_KEYS[-15:]:
+                self.assertLessEqual(len(catalog[key]), 260, (code, key))
+                self.assertNotRegex(catalog[key], r"[A-Za-z]:\\|\.exe|result\.json", (code, key))
+        german = " ".join(i18n.catalog("de")[key] for key in NEW_KEYS[-15:])
+        self.assertNotRegex(german, r"\b(Sie|Ihre?[nmrs]?)\b")
+        self.assertRegex(german, r"\b(Schließe|Versuche|Deine)\b")
+        self.assertEqual(len(re.findall(r"{why}", i18n.catalog("en")["updates.failed_text"])), 1)
 
 
 class ManualCheckFeedback(unittest.TestCase):

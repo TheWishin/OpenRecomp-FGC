@@ -115,6 +115,8 @@ class Nav(ProgressNav, GameSetupNav, Shelf, Hub, MainMenu, Sections, BuildPage, 
         self.setup_check_pending = False        # the player asked for a game-update check: say how it ended
         self.update_continues = ""              # the game whose update continues after the launcher restart
         self.update_restart_asked = ""
+        self.update_retry = False               # "Try again" after a failed update: offer the release once it is found
+        self.update_failure = {}                # the last helper result the start explains (status, reason)
         self.update_state = dict(phase="idle", version="", notes="", size=0)
         self.update_offered = ""
         self.update_version = ""

@@ -17,7 +17,7 @@ def game_busy(phase):
 
 
 def launcher_busy(phase):
-    return phase in ("installing", "waiting")
+    return phase in ("installing", "waiting", "ready")
 
 
 def launcher_dialog_busy(phase):
@@ -120,8 +120,11 @@ class ProgressNav:
         """What a running job says, for its card line and for the header bar: (step, percent or -1, time left or "")."""
         if st.get("cancelling"):
             return "@setup.cancelling", -1, ""
+        if st.get("phase") == "ready":
+            return "@updates.bar_ready", -1, ""
         if st.get("phase") == "waiting":
-            return "@updates.waiting", -1, ""
+            # Downloaded: nothing moves and nothing is stuck. A short line says what it waits for (0.1.11).
+            return "@updates.bar_program" if st.get("wait") == "program" else "@updates.bar_waiting", -1, ""
         if not cancel_safe(st):
             return "@progress.installing", -1, ""
         step = "@progress.step_download" if st.get("step") == "download" else steps.get(st.get("step"), steps.get("download"))
@@ -138,6 +141,8 @@ class ProgressNav:
     def _progress_line(self, name, st, steps):
         """"Tekken 4 · Download 45 % · 82/181 MB · 1 min": one running job."""
         step, percent, left = self._progress_parts(st, steps)
+        if st.get("phase") in ("ready", "waiting"):
+            return step
         if percent < 0:
             return i18n.message("progress.line_plain", name=name, text=step)
         text = i18n.message("progress.line_mb", name=name, step=step, percent=percent,
@@ -147,6 +152,8 @@ class ProgressNav:
         return text
 
     def _progress_fraction(self, st):
+        if st.get("phase") in ("ready", "waiting"):
+            return 1.0                                    # a full bar: the download is done, only the restart waits
         total = int(st.get("total") or 0)
         if not cancel_safe(st) or not total:
             return -1.0
@@ -174,7 +181,7 @@ class ProgressNav:
         if running:
             self.progress_ends.pop(LAUNCHER, None)
         elif self.progress_launcher_seen:
-            kind = {"ready": "done", "cancelled": "cancelled"}.get(phase)
+            kind = "cancelled" if phase == "cancelled" else None
             if kind is None and phase not in ("idle", "current", "available"):
                 kind = "failed"
             if kind:
@@ -186,7 +193,7 @@ class ProgressNav:
         """The card: one line per running job (not the one whose dialog is open) and per job that just ended."""
         shown = self._progress_dialog_job() if self.progress_modal() else ""
         lines = [dict(id=j["id"], text=self._progress_line(j["name"], j["st"], j["steps"]),
-                      fraction=self._progress_fraction(j["st"]), state="run")
+                      fraction=self._progress_fraction(j["st"]), state="done" if j["st"].get("phase") == "ready" else "run")
                  for j in self.progress_jobs() if j["id"] != shown]
         running = {j["id"] for j in self.progress_jobs()}
         for jid, end in self.progress_ends.items():
@@ -227,7 +234,7 @@ class ProgressNav:
             job = jobs[self.progress_next % len(jobs)]
             self.progress_next += 1
         if job["id"] == LAUNCHER:
-            self._ask("update_progress")
+            self._check_update()
         else:
             self.setup_game = job["id"]
             self._ask("setup_progress")
@@ -259,7 +266,8 @@ class ProgressNav:
                              fraction=fraction, percent=int(fraction * 100) if fraction >= 0 else -1, eta=main["eta"]))
         for j in self.progress_jobs():
             step, percent, left = self._progress_parts(j["st"], j["steps"])
-            jobs.append(dict(id=j["id"], build=False, name=j["name"], title="@progress.update_running", step=step,
+            name = "" if j["st"].get("phase") in ("ready", "waiting") else j["name"]
+            jobs.append(dict(id=j["id"], build=False, name=name, title="@progress.update_running", step=step,
                              fraction=self._progress_fraction(j["st"]), percent=percent, eta=left))
         return jobs
 

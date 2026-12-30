@@ -68,17 +68,48 @@ The player confirms the offered update. The launcher unpacks it beside the insta
 only the program items `portable openrecomp games docs LICENSE README.md requirements.txt run.cmd
 release.json`), copies its private Python interpreter (not Qt) into the transaction and starts the copied
 updater, then quits. The helper waits until no program from the installation runs, authenticates the
-retained zip, signature and every staged file again, renames the program items into place on the same
-drive and starts the new launcher the way Setup's shortcut does
+retained zip, signature and every staged file again, exchanges the program items one after the other on the same
+drive (below) and starts the new launcher the way Setup's shortcut does
 (`portable\pythonw.exe -B -m openrecomp`, the same switches such as `--windowed`). The new launcher
-confirms a healthy start after 15 seconds; a failed move, start or confirmation puts the old program back
-and starts it.
+confirms a healthy start after 15 seconds, or at once when the player closes it normally (Exit, the window's X,
+Windows log off) after its window was shown. A failed move, a crash, a killed process or a start without a window puts
+the old program back and starts it.
+
+The exchange (0.1.11): each item leaves and its new version takes the place directly after it, so never more than one
+item is missing. The order is docs, texts, `run.cmd`, `games`, `openrecomp`, `portable` (what the start icon starts),
+`release.json`. A busy file is waited for (six tries within 8 seconds) with the old item back in its place. Until every
+new file is in, `release.json` names the old version: after a power cut the launcher that is there starts and offers
+the update again, and the next helper puts the old files back before it goes on. What remains: a cut in the moment
+between the two renames of one item. Measured with a full release folder on an NVMe disk (20 exchanges): `portable`
+2.9 ms (longest 4.3 ms), `openrecomp` 2.4 ms (2.9 ms). A cut exactly there leaves no launcher to start; running the
+Setup repairs it. 0.1.10 and older helpers took all items out first and could wait about 2 seconds in between.
+
+A launcher started while a living helper works on the update (`apply.lock` names its process, start time and
+transaction) shows one sentence and ends at once; the sentence is a Windows message box of the update folder's own
+Python, so no program file is kept busy, and it closes when the launcher is about to open. The lock of a dead helper,
+one without a record or one older than 15 minutes never stops a start. Launchers the helper starts itself are marked
+by an environment variable and are never stopped.
 
 Temporary server errors (HTTP 5xx), timeouts and interrupted connections get up to three download retries,
 after 5, 15 and 30 seconds. Cancel also stops the wait. Refused URLs, HTTP 4xx, wrong sizes and failed checksum
 or signature checks are not retried. The helper waits for a briefly busy installation and retries temporary
 Windows file locks before restoring the old version. Updates started by 0.1.8 or 0.1.9 still use that version's
 helper: if the old launcher restarts unchanged, try Update again. These helper fixes take effect once 0.1.10 is installed.
+
+When the restart happens (0.1.11): the check, the download and "Restart to finish" do not wait for a lobby login;
+they wait for what a restart would break: a running game, build, import or report, an install, a controller
+binding, an online request, search or match, a lobby room. Restart now restarts at once. Pressed during such an
+activity, the update waits; afterwards it restarts by itself, or asks once more when the player is still logged in to
+a lobby. Before the launcher quits it looks (every 2 seconds, only then) for other programs running from its own
+folder and waits for them, because the helper would give up after two minutes. After the helper starts and the launcher saves
+settings and play time, a watchdog gives normal shutdown 30 seconds to finish. The helper skips processes Windows gives no image path for, and
+writes one word into `result.json` when it never started the exchange: `launcher_open`, `program_open`, `verify`,
+`files` or `other`. Before it moves anything it makes (and removes) an empty file and folder in the program folder:
+a folder that lets files out but takes none in would be left empty with no way back, so that case ends as `files`
+with nothing changed. A rollback because a file could not be moved (one in use by another program) is `files` too;
+a rollback without a word means the new launcher did not confirm its start. The next start explains it in a dialog
+(Try again, Open download page, Close) and `openrecomp.log` has one line per step. These helper fixes take effect once 0.1.11 is installed: an update started by 0.1.10 or older
+that keeps failing is solved by running the Setup once.
 
 After a confirmed update:
 

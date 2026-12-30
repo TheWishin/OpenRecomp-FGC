@@ -3,6 +3,20 @@
 Player-facing changes of OpenRecomp-FGC. The games have their own notes (TheWishin/T5DROnline,
 TheWishin/Tekken4Recomp).
 
+## v0.1.11
+
+- **Launcher updates work while you’re logged in to a lobby.** Before, a saved login made the update wait forever. Now only a running game, build, install, search, match or lobby room makes it wait. If you press Restart now during a match and are still logged in afterwards, the launcher asks once more.
+- The update bar no longer stands still at a made-up length. While the size is unknown a light moves; a downloaded update shows a full bar and says what it is waiting for.
+- If another OpenRecomp-FGC window or tool is open, the launcher says so and waits. Close it and the update goes on by itself.
+- If an update could not be installed, the next start shows why and lets you try again or open the download page. The launcher log has one line for each update step.
+- Safer install: Windows system processes no longer stop the update, and the update checks that it can write to the launcher’s folder before it moves any file. If a file is in use, the old launcher comes back and says so.
+- If the PC goes off or crashes while an update is being installed, there is almost always still a launcher to start. Start it and update again: it repairs the rest.
+- Starting the launcher again during an update no longer blocks the update. A short message says that the launcher opens by itself in a moment.
+- You can close the new launcher right after an update. Before, closing it in the first 15 seconds brought the old version back.
+- Titles on the start page are no longer cut in the middle of a word.
+
+**If the launcher does not start any more after an update, or updates keep failing on 0.1.10 or older:** download the Setup from the release page and run it once. Your games, logins and settings stay.
+
 ## v0.1.10
 
 - **Two players on one PC:** choose two keyboard layouts, keyboard and controller, or two controllers on Pad bindings. Switching setups keeps your bindings; a custom setup asks first, and Custom brings it back.

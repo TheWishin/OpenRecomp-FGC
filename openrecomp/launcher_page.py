@@ -8,6 +8,7 @@ from . import __version__, i18n, ui_sound
 from .launcher_prefs import PROMPT_STYLES
 
 RELEASES_URL = "https://github.com/TheWishin/OpenRecomp-FGC/releases"
+RELEASES_LATEST_URL = RELEASES_URL + "/latest"     # where the Setup is: the sure way after an update that failed
 TABS = ("general", "audio", "updates", "data", "about")
 TAB_LABELS = {"general": "@launcher_settings.tab.general", "audio": "@launcher_settings.tab.audio",
               "updates": "@launcher_settings.tab.updates", "data": "@launcher_settings.tab.data",

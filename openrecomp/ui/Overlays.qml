@@ -40,7 +40,8 @@ Item {
     Rectangle {
         visible: ov.v.overlay === "dialog"
         objectName: "dialogCard"
-        width: 980; height: Math.min(856, dialogColumn.implicitHeight + 64)
+        width: ov.v.dialog.updateFailed ? Math.min(1800, Math.max(980, Theme.px(19) * 38 + 96)) : 980
+        height: Math.min(856, dialogColumn.implicitHeight + 64)
         x: (1920 - width) / 2; y: (972 - height) / 2
         color: Theme.card; border.width: 1; border.color: ov.root.line
         Rectangle { width: 5; height: parent.height; color: Theme.readableAccent(ov.v.accent) }

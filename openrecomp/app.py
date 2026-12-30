@@ -12,10 +12,11 @@ from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent, QFont, QFon
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow  # noqa: F401 -- so the scene's root comes back as a QQuickWindow
 
-from . import adapters, file_dialog, i18n, launcher_prefs, manifest as mf, stall, ui_sound
+from . import adapters, file_dialog, i18n, launcher_prefs, manifest as mf, safety, stall, ui_sound
 from .nav import Game, Nav
+from .nav_drawer import ONLINE_IDLE, lobby_activity, setup_activity
 from .pad import HidPlayStationReader, Pads, PlayStationReader, XInputReader
-from .update_service import UpdateService
+from .update_service import UpdateService, exit_watchdog
 from . import updater
 from .app_game_setup import GameSetupBackend
 from .adapters import other_launchers
@@ -143,7 +144,8 @@ def load_games(config):
 class Backend(QObject, GameSetupBackend):
     viewChanged = Signal()
 
-    def __init__(self, launch_env=None, parent=None, windowed=False):
+    def __init__(self, launch_env=None, parent=None, windowed=False, direct=False):
+        """direct: started with --offline GAME (the game starts at once: nothing may stand in front of it)."""
         super().__init__(parent)
         self.config = mf.load_config()
         self._library = None
@@ -189,7 +191,9 @@ class Backend(QObject, GameSetupBackend):
         self.nav.on_launcher = self._launcher_action              # the launcher's own Settings page (nav_launcher.py)
         style = self.config.get("prompt_style")
         self.nav.prompt_style = style if style in launcher_prefs.PROMPT_STYLES else "auto"
-        self.updates = UpdateService(busy=self._update_busy, quit=self._quit, ask_restart=True,
+        self.updates = UpdateService(busy=self._update_activity, quit=self._quit_for_update, ask_restart=True,
+                                     lobby=self._in_lobby, programs=self._other_programs,
+                                     log=lambda text: mf.log_line("launcher update: " + text),
                                      prereleases=lambda: bool(self.config.get("game_prereleases")))
         self.nav.on_update_test = self._take_test_update          # "up to date -- test version X available"
         self.nav.on_update_cancel = self._cancel_update           # Back / Esc / B / Cancel in the update window
@@ -207,14 +211,22 @@ class Backend(QObject, GameSetupBackend):
             updater.clean_finished(self.updates.root)
         except (OSError, ValueError, TypeError):
             pass
-        if result and result.get("status") == "updated" and result.get("version") == updater.local_version(self.updates.root):
+        status = result.get("status") if result else ""
+        reason = result.get("reason") if result else ""
+        reason = reason if reason in ("launcher_open", "program_open", "verify", "files", "other") else ""
+        if result:                    # the helper's answer, with its reason, for a problem report
+            version = result.get("version") if updater.version_key(result.get("version")) else ""
+            mf.log_line("launcher update: the helper's result for %s: %s%s"
+                        % (version or "?", status, " (%s)" % reason if reason else ""))
+        if status == "updated" and result.get("version") == updater.local_version(self.updates.root):
             self.nav.say(i18n.message("updates.updated", version=i18n.literal(result["version"])), 8)
-        elif result and result.get("status") == "rolled_back":
-            self.nav.say("@updates.rolled_back", 12)
-        elif result and result.get("status") == "recovery_required":
+        elif status == "recovery_required":
             self.nav.say("@updates.recovery", 20)
-        elif result and result.get("status") == "unchanged":
-            self.nav.say("@updates.failed", 12)
+        elif status in ("rolled_back", "unchanged") and direct:
+            # --offline GAME: the game starts at once and nothing may block it, so only the message
+            self.nav.say("@updates.rolled_back" if status == "rolled_back" else "@updates.failed", 12)
+        elif status in ("rolled_back", "unchanged"):
+            self.nav.update_failed_ask(status, reason)     # a dialog that stays: why, nothing changed, what now
         self.pads = None
         self._pad_root = None
         self._load_pads(games)
@@ -254,34 +266,61 @@ class Backend(QObject, GameSetupBackend):
             self._library = Library(self.config)
         return self._library
 
-    def _update_busy(self, allow_lobby=False):
-        """allow_lobby: game installs/updates run while logged in to a lobby (0.1.4); the launcher's own update waits."""
-        if getattr(self, "_library_work", None) is not None:
-            return True
+    def _update_activity(self, allow_lobby=False, strict=False):
+        """What a restart of the launcher would break right now, as a word for the log ("game:t4", "build:t5dr",
+        "online:t4", "room:t5dr", "library", ...: a kind and a game id, never a name), or "" when nothing does.
+        Logged in to a lobby is no activity (0.1.4 for game installs; 0.1.11 for the launcher's own update, which
+        waited for ever behind a remembered login): only a request in flight, a search, a match, a game start or a
+        lobby room is (nav_drawer.lobby_activity).
+        allow_lobby: game installs/updates run in a lobby room too. strict: logged in counts (the uninstall)."""
+        work = getattr(self, "_library_work", None)
+        if work is not None:
+            gid = work[2] if isinstance(work, tuple) and len(work) > 2 else ""
+            return "library:" + gid if gid else "library"
         if getattr(self, "_setup_busy", lambda: False)():
-            return True
-        if self.nav.binding_active():
-            return True
+            return setup_activity(getattr(getattr(self, "_setup", None), "state", {})) or "install"
+        if self.nav.binding_active() or getattr(self.nav, "overlay", None) == "binding":
+            gid = getattr(getattr(self.nav, "binding_game", None), "id", "")
+            return "controls:" + gid if gid else "controls"
         for game in self.nav.games:
-            adapter = game.a
-            if (adapter.running() or adapter.build_state().get("running")
-                    or adapter.source_state().get("running")
-                    or adapter.support_state().get("running")):
-                return True
-            online = adapter.online_state()
-            # Logged in to a lobby is not busy (0.1.4, owner: "busy" while merely logged in): only a request in
-            # flight, a search, a match or a game start blocks installs and updates.
-            idle = ("offline", "error", "kicked") + (("logged_in",) if allow_lobby else ())
-            if online.get("busy") or online.get("phase", "offline") not in idle:
-                return True
-        return False
+            adapter, gid = game.a, str(getattr(game, "id", ""))
+            if adapter.running():
+                return "game:" + gid
+            if adapter.build_state().get("running"):
+                return "build:" + gid
+            if adapter.source_state().get("running"):
+                return "import:" + gid
+            if adapter.support_state().get("running"):
+                return "report:" + gid
+            online = lobby_activity(adapter.online_state(), allow_lobby, strict)
+            if online:
+                return online + ":" + gid
+        return ""
 
-    def _quit(self):
+    def _update_busy(self, allow_lobby=False, strict=False):
+        return bool(Backend._update_activity(self, allow_lobby, strict))
+
+    def _in_lobby(self):
+        """Logged in to a game's lobby: an update that waited for a match asks again instead of restarting."""
+        return any(g.a.online_state().get("phase", "offline") not in ONLINE_IDLE for g in self.nav.games)
+
+    def _other_programs(self):
+        """Other programs running from the launcher's own folder: a second window, one of its tools. A test run
+        never walks the PC's processes (its own Python may live in the checkout): tests pass their own."""
+        return () if safety.testing() else updater.running_programs(self.updates.root)
+
+    def _quit_for_update(self):
+        self._quit(for_update=True)
+
+    def _quit(self, for_update=False):
         if getattr(self, "_save_timer", None) is not None and self._save_timer.isActive():
             self._flush_config()
         stores = {getattr(g.a, "playtime_store", None) for g in getattr(getattr(self, "nav", None), "games", [])}
         for store in stores - {None}:
             store.checkpoint()
+        if for_update:
+            # The helper is waiting. Protect the saves above, then cover even a hang in Qt shutdown.
+            exit_watchdog()
         if self.window is not None:
             self.window.setProperty("allowClose", True)
         QGuiApplication.quit()
@@ -315,7 +354,7 @@ class Backend(QObject, GameSetupBackend):
         from . import uninstall
         if action == "plan":
             return uninstall.plan(self.config)
-        if self._update_busy():
+        if self._update_busy(strict=True):          # as strict as ever: also not while only logged in to a lobby
             self.nav.say("@uninstall.busy", 8)
             return None
         self._uninstalled = True
@@ -332,19 +371,23 @@ class Backend(QObject, GameSetupBackend):
         return result
 
     def _check_updates(self):
+        if self.updates.state["phase"] == "idle" and self.nav.update_retry:
+            self._auto_check_updates()      # Try again during startup waits for the game checks too
+            return
+        self.updates.quiet = False          # the player asked: a quiet check that still runs answers aloud too
         self.updates.check()
 
     def _auto_check_updates(self):
         """A few seconds after the start (with the games' check): an offer appears, nothing is said otherwise.
         While something else is busy (the games' own check started at the same moment, a build, an online
-        session) it waits and runs once that is over (_poll_updates)."""
+        match; not a lobby login alone) it waits and runs once that is over (_poll_updates)."""
         if self.updates.state.get("phase") != "idle":
             self._auto_update_pending = False
         elif self._update_busy():
             self._auto_update_pending = True
         else:
             self._auto_update_pending = False
-            self.updates.check(quiet=True)
+            self.updates.check(quiet=not getattr(self.nav, "update_retry", False))
 
     def _take_test_update(self):
         if self.updates.take_test():
@@ -380,6 +423,12 @@ class Backend(QObject, GameSetupBackend):
                 reason = self.updates.state.get("reason", "") if phase == "error" else ""
                 self.nav.say({"network": "@updates.err_network", "verify": "@updates.err_verify",
                               "space": "@updates.err_space"}.get(reason, "@updates." + key), 8)
+        wait = self.updates.state.get("wait", "") if phase == "waiting" else ""
+        if wait != getattr(self, "_update_wait", ""):
+            self._update_wait = wait
+            if wait:                          # after "Restart now": it does not restart yet, and why
+                self.nav.say("@updates.waiting_program" if wait == "program" else "@updates.waiting", 15)
+                changed = True
         close = getattr(self.nav, "poll_update", None)
         if close is not None and close():
             changed = True
@@ -679,7 +728,10 @@ class Backend(QObject, GameSetupBackend):
         self.pads.suppress()
 
     def direct_offline(self, name=""):
+        notice = self.nav.toast
         started = self.nav.direct_offline(name)
+        if notice in ("@updates.failed", "@updates.rolled_back") and self.nav.toast != notice:
+            self.nav.say(i18n.message("updates.home_join", hint=self.nav.toast, line=notice), 12)
         self.refresh()
         return started
 
@@ -840,6 +892,8 @@ class Backend(QObject, GameSetupBackend):
             self._model_elapsed = 0.0
             changed = self.nav.tick(elapsed)
             changed = self._poll_updates() or changed
+            if getattr(getattr(self, "updates", None), "applying", False):
+                return          # the helper started: do not launch queued work or process another pad action
             if hasattr(self, "_poll_setup"):
                 changed = self._poll_setup(elapsed) or changed
             if hasattr(self, "_poll_library"):
@@ -1157,6 +1211,27 @@ def make_engine(backend, full):
     return engine
 
 
+def confirm_on_close(app, backend):
+    """An update counts as started when the player closes the new launcher themselves (Exit, the window's X, Windows log
+    off), however early -- once its window has been on the screen. A crash, a killed process or a start that never
+    showed the window writes nothing: the update helper then puts the old version back."""
+    if not os.environ.get(updater.CONFIRM_ENV):
+        return None
+    seen = []
+    timer = QTimer(app)
+    timer.setInterval(100)
+
+    def look():
+        window = backend.window
+        if isinstance(window, QWindow) and (window.isExposed() or window.visibility() == QWindow.Visibility.Minimized):
+            seen.append(True)
+            timer.stop()
+    timer.timeout.connect(look)
+    timer.start()
+    app.aboutToQuit.connect(lambda: seen and updater.confirm_startup(backend.updates.root))
+    return timer
+
+
 def controls_style():
     """The Basic style for Qt Quick Controls, asked of Qt itself. As an environment variable
     (QT_QUICK_CONTROLS_STYLE) every game started from here inherited it: a game gets the environment its own
@@ -1179,6 +1254,9 @@ def main(argv=None):
                     help="start a game offline in fullscreen at once (t5dr, t4 or another game's id; "
                          "without a name: the game played last)")
     args = ap.parse_args(argv)
+    if updater.hold_start(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))):      # again: the helper may have begun meanwhile
+        return 0
+    os.environ.pop(updater.RESTART_ENV, None)       # only for this start; no game inherits it
     style_variable = controls_style()
     app = QGuiApplication(sys.argv[:1])
     app.setApplicationName("OpenRecomp-FGC")
@@ -1189,7 +1267,8 @@ def main(argv=None):
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("TheWishin.OpenRecompFGC")
     # Another launcher of the same game (its own launcher, another OpenRecomp window): the Online note (one at a time)
     other_launchers.enable()
-    backend = Backend(windowed=args.windowed)
+    backend = Backend(windowed=args.windowed, direct=args.offline is not None)
+    confirm_on_close(app, backend)
     app.aboutToQuit.connect(backend.nav.close_online)
     app.aboutToQuit.connect(other_launchers.DETECTOR.disable)
     app.aboutToQuit.connect(backend._shutdown_setup)      # an install/update stops or finishes before the exit

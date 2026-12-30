@@ -343,6 +343,7 @@ class UpdaterTests(unittest.TestCase):
         marker = staged.parent / "confirmed.json"
         with mock.patch.dict(os.environ, {u.CONFIRM_ENV: json.dumps(dict(path=str(marker), token="a" * 64))}):
             self.assertTrue(u.confirm_startup(self.root))
+        self.assertEqual(marker.read_bytes(), json.dumps(dict(token="a" * 64)).encode("utf-8"))
         with mock.patch.dict(os.environ, {u.CONFIRM_ENV: json.dumps(dict(path=str(self.root / "other.json"), token="a" * 64))}):
             self.assertFalse(u.confirm_startup(self.root))
         self.assertFalse((self.root / "other.json").exists())
@@ -391,6 +392,99 @@ class UpdaterTests(unittest.TestCase):
         restart.assert_called_once_with(self.root)
         self.assertEqual(u.local_version(self.root), "v1.0.0")
         self.assertEqual(u.update_result(self.root)["status"], "unchanged")
+
+    def test_the_helper_says_in_one_word_why_the_exchange_never_started(self):
+        """0.1.11: result.json gets `reason`, so the next start can say what to do. A word of four, never a path."""
+        def tamper(staged):
+            (staged / u.REQUIRED_ITEMS[0]).write_text("changed after the launcher checked it", encoding="utf-8")
+
+        def remove(staged):
+            (staged / "release.json").unlink()
+        cases = (("launcher_open", dict(alive=lambda p: True, processes=lambda r: []), None),
+                 ("program_open", dict(alive=lambda p: False, processes=lambda r: [4242]), None),
+                 ("other", dict(alive=lambda p: False, processes=mock.Mock(side_effect=OSError("fake inspection failure"))), None),
+                 ("verify", dict(alive=lambda p: False, processes=lambda r: []), tamper),
+                 ("verify", dict(alive=lambda p: False, processes=lambda r: []), remove))
+        for reason, how, change in cases:
+            with self.subTest(reason=reason, change=change):
+                self.setUp()
+                path, staged = self.transaction()
+                if change:
+                    change(staged)
+                with mock.patch.object(u, "configured_channel", return_value=self.channel), self.assertRaises(u.UpdateError):
+                    u.apply_plan(path, wait=0, restart=mock.Mock(), **how)
+                written = json.loads((path.parent / "result.json").read_text(encoding="utf-8"))
+                self.assertEqual(written, dict(status="unchanged", version="v1.2.3", reason=reason))
+                self.assertEqual(u.local_version(self.root), "v1.0.0")
+                self.assertEqual(u.update_result(self.root), written)
+
+    def test_a_folder_that_takes_no_new_files_is_found_before_anything_moves(self):
+        """A program folder that lets files out but none in (rights, a protection program) was emptied by the exchange
+        and could not be filled again (recovery_required: no launcher left to start). The helper tries first."""
+        path, staged = self.transaction()
+        before = {p.relative_to(self.root).as_posix(): p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        real = os.mkdir
+
+        def mkdir(target, *args, **kwargs):
+            if Path(target).parent == self.root and Path(target).name.startswith(".update-"):
+                raise PermissionError(13, "fake: no new files in this folder")
+            return real(target, *args, **kwargs)
+        moves, restart = mock.Mock(side_effect=os.replace), mock.Mock()
+        with mock.patch.object(u, "configured_channel", return_value=self.channel), \
+                mock.patch.object(u.os, "mkdir", mkdir), self.assertRaises(u.UpdateError):
+            u.apply_plan(path, wait=0, alive=lambda p: False, processes=lambda r: [], restart=restart, move=moves)
+        moves.assert_not_called()                                   # nothing left the folder
+        restart.assert_called_once_with(self.root)                  # the old launcher starts again
+        self.assertEqual({p.relative_to(self.root).as_posix(): p.read_bytes() for p in self.root.rglob("*") if p.is_file()},
+                         before)
+        self.assertFalse((path.parent / "backup").exists())
+        self.assertEqual(u.update_result(self.root), dict(status="unchanged", version="v1.2.3", reason="files"))
+
+    def test_the_write_check_leaves_nothing_behind(self):
+        folder = Path(self.temp.name) / "probe"
+        folder.mkdir()
+        u._probe_write(folder, "0123456789ab")
+        self.assertEqual(list(folder.iterdir()), [])
+        with mock.patch("builtins.open", side_effect=PermissionError(13, "fake: folders yes, files no")), \
+                self.assertRaises(PermissionError):
+            u._probe_write(folder, "0123456789ab")
+        self.assertEqual(list(folder.iterdir()), [])                # the folder it could make is removed again
+
+    def test_a_file_that_cannot_be_moved_puts_everything_back_and_says_files(self):
+        """A file of the launcher in use by another program: rolled back, and the next start can say that it was
+        the files -- not "the new version did not start"."""
+        path, staged = self.transaction()
+        before = {p.relative_to(self.root).as_posix(): p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        last = [item for item in u.PROGRAM_ITEMS if (staged / item).exists()][-1]
+
+        def move(source, target):
+            if Path(source) == staged / last:
+                raise PermissionError(13, "fake: in use")
+            os.replace(source, target)
+        restart = mock.Mock()
+        with mock.patch.object(u, "configured_channel", return_value=self.channel), self.assertRaises(u.UpdateError):
+            u.apply_plan(path, wait=0, alive=lambda p: False, processes=lambda r: [], restart=restart, move=move,
+                         sleep=lambda seconds: None)
+        restart.assert_called_once_with(self.root)
+        self.assertEqual({p.relative_to(self.root).as_posix(): p.read_bytes() for p in self.root.rglob("*") if p.is_file()},
+                         before)
+        self.assertEqual(u.update_result(self.root), dict(status="rolled_back", version="v1.2.3", reason="files"))
+
+    def test_results_without_a_reason_are_written_and_read_as_before(self):
+        path, staged = self.transaction()
+        def restart(root, marker=None):
+            if marker:
+                raise OSError("fake restart failure")
+        with mock.patch.object(u, "configured_channel", return_value=self.channel), self.assertRaises(u.UpdateError):
+            u.apply_plan(path, wait=0, alive=lambda p: False, processes=lambda r: [], restart=restart)
+        # byte for byte what 0.1.9 and 0.1.10 wrote: a launcher of any version reads it
+        self.assertEqual((path.parent / "result.json").read_text(encoding="utf-8"),
+                         json.dumps(dict(status="rolled_back", version="v1.2.3")))
+        self.assertEqual(u.update_result(self.root), dict(status="rolled_back", version="v1.2.3"))
+        old = u._work_root(self.root) / "older" / "result.json"            # an 0.1.10 helper's "unchanged": no reason
+        old.parent.mkdir()
+        old.write_text(json.dumps(dict(status="unchanged", version="v1.2.3")), encoding="utf-8")
+        self.assertEqual(u.update_result(self.root), dict(status="unchanged", version="v1.2.3"))
 
     def test_busy_timeout_does_not_restart_a_still_running_launcher(self):
         path, staged = self.transaction()

@@ -163,11 +163,12 @@ class SelfUpdateHelperKilled(Killed):
 
     def test_helper_killed_in_the_middle_of_the_exchange_is_put_back_by_the_next_update(self):
         first = self.plan("aa" * 12, "v1.2.3")
-        process = self.helper(first, moves=len([i for i in u.PROGRAM_ITEMS if (self.root / i).exists()]) + 1)
+        process = self.helper(first, moves=5)       # run.cmd and openrecomp are exchanged, portable has just left
         self.kill(process)
-        # The old program waits in the backup, one new item is in: neither version is whole.
-        self.assertTrue((first.parent / "backup" / "release.json").is_file())
-        self.assertFalse((self.root / "release.json").exists())
+        # The worst moment: the folder the start icon needs waits in the backup. Neither version is whole.
+        self.assertTrue((first.parent / "backup" / "portable" / "pythonw.exe").is_file())
+        self.assertFalse((self.root / "portable").exists())
+        self.assertEqual(u.local_version(self.root), "v1.0.0")     # so the update is offered again
         self.assertTrue(self.lock.is_dir())
         self.assertFalse(u.release_stale_lock(self.root))          # a running launcher cannot put its own files back
         self.assertTrue(self.lock.is_dir())

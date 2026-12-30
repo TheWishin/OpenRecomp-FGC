@@ -438,7 +438,7 @@ class GameSetupNav:
             self.overlay = None
             if yes:
                 need = self._setup(gid).get("needs_launcher", "")
-                if self._update_busy():                 # the launcher restarts: not while in a lobby
+                if self._update_busy():                 # the launcher restarts: not during a match or in a room
                     self.say("@setup.busy")
                 elif self.on_setup("update_all", gid, need):
                     self.say("@setup.updating_launcher", 15)

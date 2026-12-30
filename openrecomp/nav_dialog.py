@@ -1,5 +1,10 @@
 """Confirmation dialog actions and view."""
 from . import i18n
+from .launcher_page import RELEASES_LATEST_URL
+
+# Why the update helper did not install (its result.json "reason"; "" = an older helper that gave none)
+UPDATE_FAILURE_TEXT = {"launcher_open": "@updates.why_launcher_open", "program_open": "@updates.why_program_open",
+                       "verify": "@updates.why_verify", "files": "@updates.why_files"}
 
 
 class Dialog:
@@ -32,6 +37,8 @@ class Dialog:
             return self._setup_dialog(a)
         if self.confirm_kind == "update_restart":
             return self._update_restart_dialog(a)
+        if self.confirm_kind == "update_failed":
+            return self._update_failed_dialog(a)
         if self.confirm_kind == "tools_help":
             return self._tools_dialog(a)
         if self.confirm_kind == "uninstall_all":
@@ -83,7 +90,7 @@ class Dialog:
             elif yes and self.confirm_kind == "update":
                 if self.update_state.get("phase") == "available" and self.update_state.get("version") == self.update_version:
                     if self.on_update_install and not self._dry("@updates.install"):
-                        busy = self._update_busy()
+                        busy = self._launcher_update_busy()
                         if self.on_update_install() is not False:
                             self._ask("update_progress")     # step, MB, speed, time left -- and Cancel
                             if busy:
@@ -113,6 +120,48 @@ class Dialog:
                                     dict(label="@updates.restart_now", index=1, focused=self.exit_focus == 1)])
         v["hint"] = "@dialog_hint"
         v["prompts"] = [self.prompt("confirm", "@confirm"), self.prompt("right", "@switch"), self.prompt("back", "@updates.later")]
+
+    # ---- the start after an update that was not installed (0.1.11): a dialog that stays, not a 12 s message
+    def update_failed_ask(self, status, reason=""):
+        """status "unchanged" (the helper gave up before it changed anything; reason = why) or "rolled_back"."""
+        self.update_failure = dict(status=status, reason=reason)
+        self._ask("update_failed")
+
+    def _update_failed_dialog(self, a):
+        """Buttons: 0 Try again (focused first), 1 Open download page, 2 Close."""
+        if a in ("left", "right", "up", "down"):
+            self.exit_focus = (self.exit_focus + (1 if a in ("right", "down") else 2)) % 3
+        elif a == "back":
+            self.overlay = None
+        elif a == "confirm":
+            choice = self.exit_focus
+            self.overlay = None
+            if choice == 0:
+                self.update_retry = True
+                phase = self.update_state.get("phase")
+                if phase in ("idle", "checking") and self.on_update_check and not self._dry("@updates.check"):
+                    self.on_update_check()        # also makes a pending or running automatic check answer aloud
+                    if phase == "idle":
+                        self.say("@updates.checking")
+                        return
+                self._check_update()
+            elif choice == 1 and not self._dry("@updates.download_page"):
+                self.pending_url = RELEASES_LATEST_URL
+                self.say("@updates.opening_page")
+
+    def _view_update_failed(self, v):
+        failure = self.update_failure
+        if failure.get("status") == "rolled_back":
+            # the files could not be exchanged (one in use, no rights), or the new version did not start
+            why = "@updates.why_files" if failure.get("reason") == "files" else "@updates.why_rolled_back"
+        else:
+            why = UPDATE_FAILURE_TEXT.get(failure.get("reason"), "@updates.why_other")
+        labels = ("@updates.try_again", "@updates.download_page", "@close")
+        v["dialog"] = dict(updateFailed=True, title="@updates.failed_title", text=i18n.message("updates.failed_text", why=why),
+                           options=[dict(label=label, index=index, focused=self.exit_focus == index)
+                                    for index, label in enumerate(labels)])
+        v["hint"] = "@updates.failed_hint"
+        v["prompts"] = [self.prompt("confirm", "@confirm"), self.prompt("right", "@switch"), self.prompt("back", "@close")]
 
     def _view_update_progress(self, v):
         from .nav_progress import cancel_safe
@@ -173,6 +222,8 @@ class Dialog:
             return self._view_setup_dialog(v)
         if self.confirm_kind == "update_restart":
             return self._view_update_restart(v)
+        if self.confirm_kind == "update_failed":
+            return self._view_update_failed(v)
         if self.confirm_kind == "tools_help":
             return self._view_tools_dialog(v)
         if self.confirm_kind == "uninstall_all":

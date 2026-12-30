@@ -230,8 +230,24 @@ class Disappears(Env):
             nav.setup_state["t5dr"].update(phase=phase)
             self.assertEqual(self.bar(nav), dict(show=False), phase)
 
+    def test_ready_stays_full_after_later_and_both_bars_reopen_the_question(self):
+        nav = self.nav()
+        nav.update_state = dict(phase="ready", version="v1.2.3")
+        nav.poll_update()
+        for open_bar in (nav.header_progress_open, lambda: nav.progress_open("launcher")):
+            nav.act("back")
+            nav.tick_progress(60)
+            nav.poll_update()
+            self.assertIsNone(nav.overlay)
+            bar = self.bar(nav)
+            line = nav.view()["progressCard"]["lines"][0]
+            self.assertEqual((bar["fraction"], bar["percent"], line["fraction"]), (1.0, "", 1.0))
+            self.assertIn("Update ready", bar["step"])
+            self.assertTrue(open_bar())
+            self.assertEqual((nav.overlay, nav.confirm_kind), ("dialog", "update_restart"))
+
     def test_the_launcher_update_is_gone_when_it_ends(self):
-        for phase in ("ready", "error", "cancelled", "idle"):
+        for phase in ("error", "cancelled", "idle"):
             nav = self.nav()
             nav.update_state = dict(phase="installing", version="v1", step="download", done=1, total=2, speed=0, left=0,
                                     can_cancel=True, cancelling=False, reason="")
@@ -423,6 +439,82 @@ class Scene(unittest.TestCase):
             backend.refresh()
             spin(30)
             self.assertFalse(bar.isVisible(), result)
+        self.assertEqual(warnings, [])
+
+    def test_unknown_progress_moves_and_never_stands_still_as_a_length(self):
+        """0.1.11 (a player's report: "the progress bar is stuck at around 40 %"): progress nobody can measure was a
+        still bar of 35 % of the track. It is a light that runs along the track; with reduced motion evenly spaced
+        dashes over the whole width. A downloaded update that waits for its restart is a full bar."""
+        from PySide6.QtCore import QObject
+        from test_ui_loads import spin
+        env, nav, backend, _engine, window, warnings = self.scene()
+        nav.update_state = dict(phase="installing", version="v1.2.3", step="prepare", done=0, total=0, can_cancel=True)
+        backend.refresh()
+        spin(30)
+        self.assertEqual(nav.view()["headerProgress"]["fraction"], -1.0)
+        fill, track = self.item(window, "headerProgressFill"), self.item(window, "headerProgressTrack")
+        unknown = self.item(window, "headerProgressUnknown")
+        self.assertTrue(self.item(window, "headerProgress").isVisible())
+        self.assertFalse(fill.isVisible())                                # no bar of a fixed length
+        self.assertTrue(unknown.isVisible())
+        sweep, still = unknown.findChild(QObject, "unknownBarSweep"), unknown.findChild(QObject, "unknownBarStill")
+        self.assertTrue(sweep.isVisible())
+        self.assertFalse(still.isVisible())
+        seen = set()
+        for _ in range(8):
+            spin(50)
+            seen.add(round(sweep.x()))
+        self.assertGreater(len(seen), 3, seen)                            # it moves
+        def below(item):
+            for child in item.childItems():
+                yield child
+                yield from below(child)
+        named = {name: [item for item in below(window.contentItem()) if item.objectName() == name]
+                 for name in ("progressLineUnknown", "progressLineFill")}
+        self.assertEqual([item.isVisible() for item in named["progressLineUnknown"]], [True])    # the card's line: the same
+        self.assertEqual([item.isVisible() for item in named["progressLineFill"]], [False])
+        self.assertTrue([item for item in below(named["progressLineUnknown"][0])
+                         if item.objectName() == "unknownBarSweep"][0].isVisible())
+        window.hide()
+        spin(30)
+        self.assertFalse(unknown.property("moving"))
+        window.show()
+        nav.reduced_motion = True                                         # reduced motion: a still picture ...
+        backend.refresh()
+        spin(30)
+        self.assertFalse(sweep.isVisible())
+        self.assertTrue(still.isVisible())
+        dashes = [item for item in still.childItems() if item.width() > 0 and item.height() > 0]
+        self.assertGreater(len(dashes), 8)                                # ... of dashes, not one length
+        self.assertGreater(max(still.x() + d.x() + d.width() for d in dashes), track.width() * 0.9)     # over the whole track
+        self.assertLess(max(d.width() for d in dashes), track.width() * 0.1)
+        nav.reduced_motion = False
+        nav.update_state = dict(phase="waiting", version="v1.2.3", step="", done=0, total=0, can_cancel=True, wait="activity")
+        backend.refresh()
+        spin(30)
+        self.assertFalse(unknown.isVisible())
+        self.assertTrue(fill.isVisible())
+        self.assertAlmostEqual(fill.width() / track.width(), 1.0, places=2)       # downloaded: full, with words
+        self.assertIn("Waiting to restart", self.item(window, "headerProgressText").property("text"))
+        # The words are whole in every language: in the top bar at every window and text size but the smallest
+        # window (960x540) with the largest text, where the bar is some 400 wide and cuts every text; the card's
+        # line holds them whole there too.
+        for size, percent in (((1280, 720), 130), ((960, 540), 115), ((960, 540), 130)):
+            window.resize(*size)
+            nav.text_size = percent
+            tight = (size, percent) == ((960, 540), 130)
+            for language in i18n.LANGUAGES:
+                nav.language = language
+                for phase, wait in (("waiting", "program"), ("waiting", "activity"), ("ready", "")):
+                    nav.update_state.update(phase=phase, wait=wait)
+                    backend.refresh()
+                    spin(20)
+                    words = self.item(window, "headerProgressText")
+                    card = next(i for i in below(window.contentItem()) if i.objectName() == "progressLineText")
+                    self.assertTrue(card.isVisible(), (size, percent, language, phase))
+                    self.assertFalse(card.property("truncated"), (size, percent, language, card.property("text")))
+                    if words.isVisible() and not tight:
+                        self.assertFalse(words.property("truncated"), (size, percent, language, words.property("text")))
         self.assertEqual(warnings, [])
 
     def test_the_bar_fits_between_identity_and_actions_in_every_language_and_text_size(self):
