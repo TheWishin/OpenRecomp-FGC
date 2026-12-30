@@ -65,6 +65,12 @@ class BoundaryStop(RuntimeError):
     pass
 
 
+def source_pending(state):
+    """The folder check still runs, or it is done and the launcher has not taken the game in yet: the worker only
+    leaves "reload", the launcher's next timer tick exchanges the game."""
+    return bool(state.get("running") or state.get("result") == "reload")
+
+
 def same_path(first, second):
     return os.path.normcase(os.path.realpath(first)) == os.path.normcase(os.path.realpath(second))
 
@@ -406,7 +412,8 @@ def run_case(request):
         try:
             if time.monotonic() - started_at > request.get("timeout", 120):
                 finish("FAIL", "case timed out before successful build steps (phase " + phase + (
-                       "; " + str(nav.overlay) + "/" + str(getattr(nav, "confirm_kind", "")) + "; " + str(backend.setup.view(gid))[:300]
+                       "; " + str(nav.overlay) + "/" + str(getattr(nav, "confirm_kind", "")) + "; " + str((getattr(nav, "setup_space", None) or {}).get("problem", ""))
+                       + "; " + str(backend.setup.view(gid))[:300]
                        if phase == "install" else "") + ")")
                 return
             if game is None:
@@ -468,7 +475,7 @@ def run_case(request):
                     phase = "sources"
                 return
             if phase == "sources":
-                if game.a.source_state().get("running"):
+                if source_pending(game.a.source_state()):
                     return
                 evidence["root"] = getattr(game.a, "root", "") or ""
                 evidence["expected_root"] = inputs.get("expected_root", "")

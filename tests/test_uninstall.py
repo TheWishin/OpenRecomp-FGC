@@ -120,6 +120,17 @@ class Plan(unittest.TestCase):
         self.assertIn("cmd.exe\" /d /s /c \"ping", started[0])     # the zip copy's folder goes after the launcher
         self.assertIn('rmdir /s /q "' + str(self.program) + '""', started[0])
 
+    def test_the_ps2_games_go_with_their_folder_and_leave_the_memory_card(self):
+        for game in ("t5ps2", "tag1"):
+            with self.subTest(game=game):
+                root = managed_install(self.dir / "Games" / game, game)
+                (root / "save").mkdir()
+                (root / "save" / "card0.ps2").write_bytes(b"memory card")
+                (root / "disc.iso").write_bytes(b"disc")
+                result = uninstall.remove_game(game, str(root), stamp="s")
+                self.assertFalse(root.exists())
+                self.assertEqual(sorted(Path(p).name for p in result["kept"]), ["disc.iso", "save"])
+
     def test_without_keeping_saves_only_the_disc_files_stay(self):
         (self.t4 / "save").mkdir()
         (self.t4 / "save" / "card0.ps2").write_bytes(b"memory card")

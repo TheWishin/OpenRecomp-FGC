@@ -9,7 +9,7 @@
 the couch: designed for controller use, with mouse and keyboard support too. Physical-pad acceptance is still required. Button prompts follow the device you
 used last.
 
-**Release 0.1.11.** Download `OpenRecomp-v0.1.11.zip` or `OpenRecomp-FGC-Setup-0.1.11.exe` from
+**Release 0.1.12.** Download `OpenRecomp-v0.1.12.zip` or `OpenRecomp-FGC-Setup-0.1.12.exe` from
 https://github.com/TheWishin/OpenRecomp-FGC/releases. What is new: [CHANGELOG.md](https://github.com/TheWishin/OpenRecomp-FGC/blob/main/CHANGELOG.md).
 
 > OpenRecomp-FGC contains **no game data**: no ISO, no packages, no keys, no BIOS, no translated game code, no game art.
@@ -17,7 +17,7 @@ https://github.com/TheWishin/OpenRecomp-FGC/releases. What is new: [CHANGELOG.md
 
 ## Status
 
-Release 0.1.11. The launcher runs Tekken 5: Dark Resurrection (through an installed T5DR Online) and Tekken 4 (USA)
+Release 0.1.12. The launcher runs Tekken 5: Dark Resurrection (through an installed T5DR Online) and Tekken 4 (USA)
 and has a free slot for more. Online opens the same login and lobby screens as T5DR:
 guest or account login, player list, rooms, chat, quick match and challenges through a T4
 lobby server (Tekken 4) or the T5DR lobby (Tekken 5 DR). Ranked is available when the server enables it and requires an account;
@@ -47,27 +47,29 @@ players need Tekken 4 0.1.5-beta.
 - Each game has its own needs, the same as in its own notes: **Tekken 5 DR** needs a DirectX 12 graphics card, a
   processor with SSE4.1 (from T5DR Online 1.2.3 an older processor gets a slower build) and 4 GB RAM (see the
   [T5DR Online requirements](https://github.com/TheWishin/T5DROnline#requirements)); **Tekken 4** needs OpenGL 4.3, 4 GB
-  RAM and any 64-bit processor.
+  RAM and any 64-bit processor; **Tekken 5 Rollback** and **Tekken Tag Rollback** (PS2) name theirs in their own notes.
 - Your own copy of each game: the PSN package (`.pkg`) and licence (`.rap`) of Tekken 5 DR, an ISO of Tekken 4 USA
-  (SLUS-20328). No game data is in the download.
+  (SLUS-20328), Tekken 5 USA (SLUS-21059) or Tekken Tag Tournament USA (SLUS-20001). No game data is in the download.
 - A folder you can write to (not Program Files), with a short path.
 - Internet: for lobbies and updates; the first Tekken 5 DR build fetches about 50 KB of public key data from github.com.
   **Tekken 4 downloads nothing to build** (since Tekken 4 0.1.4: the compiler is in the zip, no Microsoft files).
 
 ## Install
 
-1. Download `OpenRecomp-FGC-Setup-0.1.11.exe` (installs the launcher) or `OpenRecomp-v0.1.11.zip` from the Releases page.
+1. Download `OpenRecomp-FGC-Setup-0.1.12.exe` (installs the launcher) or `OpenRecomp-v0.1.12.zip` from the Releases page.
    Windows may warn once about an unsigned program.
 2. Setup: run it, then start **OpenRecomp-FGC** from the Start menu. Zip: extract **everything** into its own folder
    and open `OpenRecomp-FGC\run.cmd`. Do not run it from inside the zip viewer.
-3. On the shelf choose a game and install it (Tekken 5 DR: T5DR Online; Tekken 4: its release). The launcher checks
+3. On the shelf choose a game and install it (Tekken 5 DR: T5DR Online; the others: their release). The launcher checks
    every download.
-4. **Build** the game from your own copy (Tekken 5 DR: `.pkg` and `.rap`; Tekken 4: the ISO) and press Play.
+4. **Build** the game from your own copy (Tekken 5 DR: `.pkg` and `.rap`; the others: the ISO) and press Play.
 
 | Game | How it connects | Sections |
 |---|---|---|
 | Tekken 5: Dark Resurrection | an installed [T5DR Online](https://github.com/TheWishin/T5DROnline) | Play, Online, Build, Replays, Settings |
 | Tekken 4 (USA, SLUS-20328) | a portable T4 release, or the sibling T4 source in the test bundle | Play, Online (lobby, and direct IP/VPN from the login card), Build, Settings |
+| Tekken 5 Rollback (PS2 USA, SLUS-21059) | its release ([tekken5rollback](https://github.com/TheWishin/tekken5rollback)) | Play, Online, Build, Settings |
+| Tekken Tag Rollback (PS2 USA, SLUS-20001) | its release ([TekkenTagRollback](https://github.com/TheWishin/TekkenTagRollback)) | Play, Online (teams of two), Build, Settings |
 | Free slots | a manifest (below) | what the manifest says |
 
 T4 Online always opens on login or the lobby, including when the shipped **T4 Online**

@@ -121,8 +121,8 @@ Item {
         clip: true
         Text { objectName: "buildDecoration"; Accessible.ignored: true; textFormat: Text.PlainText; x: parent.width - implicitWidth + 40; y: -120; text: page.v.numeral || ""; color: "#17191C"; font.family: page.root.display; font.weight: Font.Black; font.pixelSize: Theme.px(900)}
         Image {
-            visible: !!page.v.hero
-            source: page.v.hero || ""
+            visible: !!page.v.hero || !!Theme.gameArtwork
+            source: page.v.hero || Theme.gameArtwork
             width: 520; height: 520; x: parent.width - 420; y: parent.height - 640
             opacity: 0.16; asynchronous: true; mipmap: true; fillMode: Image.PreserveAspectFit
         }

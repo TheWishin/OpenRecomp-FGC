@@ -220,7 +220,7 @@ def verify_launcher(folder, version, channel, zip_name, setup_name, unsigned=Fal
         top = sorted(p.name for p in staged.iterdir())
         if set(top) != set(LAUNCHER_ITEMS):
             raise ReleaseFailed(f"the program folder has {top}, expected {sorted(LAUNCHER_ITEMS)}")
-    header, files = make_installer.parse_payload(_setup_payload(folder / setup_name))
+    header, files = _setup_payload(folder / setup_name)
     with zipfile.ZipFile(folder / zip_name) as archive:
         wanted = {n: archive.read(n) for n in archive.namelist() if n.startswith(updater.ARCHIVE_TOP + "/")}
     got = {p: d for p, d in files if p.startswith(updater.ARCHIVE_TOP + "/")}
@@ -230,29 +230,14 @@ def verify_launcher(folder, version, channel, zip_name, setup_name, unsigned=Fal
 
 
 def _setup_payload(setup):
-    """The RCDATA payload inside Setup.exe: the occurrence of its magic whose header and file records parse
-    (the program's own code holds the magic as a constant too)."""
-    import struct
-    data = setup.read_bytes()
-    start = data.find(make_installer.MAGIC)
-    while start >= 0:
-        try:
-            (length,) = struct.unpack_from("<I", data, start + 8)
-            text = data[start + 12:start + 12 + length].decode("utf-8")
-            header = dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
-            if header.get("name") == updater.ARCHIVE_TOP and length < 4096:
-                pos = start + 12 + length
-                for _ in range(int(header["files"])):
-                    (n,) = struct.unpack_from("<I", data, pos)
-                    pos += 4 + n
-                    _size, stored, _method = struct.unpack_from("<QQI", data, pos)
-                    pos += 20 + 32 + stored
-                if pos <= len(data):
-                    return data[start:pos]
-        except (struct.error, UnicodeDecodeError, ValueError, KeyError):
-            pass
-        start = data.find(make_installer.MAGIC, start + 1)
-    raise ReleaseFailed("Setup.exe has no payload")
+    """(header, files) of the zip archive in Setup.exe, every checksum checked the way Setup checks it."""
+    try:
+        header, files = make_installer.parse_setup(setup)
+    except make_installer.InstallerError as error:
+        raise ReleaseFailed(f"{setup.name}: {error}") from None
+    if header.get("name") != updater.ARCHIVE_TOP:
+        raise ReleaseFailed(f"{setup.name} is not a Setup of {updater.ARCHIVE_TOP}")
+    return header, files
 
 
 def verify_t4(folder, tag, zip_name, work, unsigned=False):
@@ -350,7 +335,7 @@ def make_full_setup(args, work, launcher_zip, launcher_dir, t4_dir, t4_zip, plai
 
 def verify_full_setup(folder, zip_name, full_name, games):
     """The full Setup carries exactly the launcher zip's program folder, the uninstaller and the games' release files."""
-    header, files = make_installer.parse_payload(_setup_payload(folder / full_name))
+    header, files = _setup_payload(folder / full_name)
     with zipfile.ZipFile(folder / zip_name) as archive:
         wanted = {n: archive.read(n) for n in archive.namelist() if n.startswith(updater.ARCHIVE_TOP + "/")}
     got = {p: d for p, d in files if p.startswith(updater.ARCHIVE_TOP + "/")}

@@ -8,16 +8,16 @@ No Qt in here.
 import math
 import time
 
-from . import i18n
+from . import game_kinds, i18n
 from .nav_shelf import missing_hint
 
 QUIET_SECONDS = 120           # no new build output for this long: say the step is still working (T5DR issue #27)
 CLOCK_SECONDS = 0.5
-FINISHED = ("@build_finished", "@t4.build_finished")
+FINISHED = ("@build_finished", "@t4.build_finished", "@ps2.build_finished")
 CARD_ORDER = ("game", "files", "tools")
 CHIP = dict(done="@build.status.done", todo="@build.status.todo", work="@build.status.work",
             error="@build.status.error", wait="@build.status.wait")
-FILES_TEXT = dict(t4="@build.files_t4", t5dr="@build.files_t5dr")
+FILES_TEXT = dict(t4="@build.files_t4", t5dr="@build.files_t5dr", ps2="@ps2.files")
 TYPICAL_MINUTES = dict(t4=(2, 5), t5dr=(3, 15))      # T4 0.1.4+: no download, the first build is a few minutes
 LEAD_READY = dict(t4="@build.lead_ready_t4")
 
@@ -148,6 +148,8 @@ class BuildPage:
         adapter = g.m.get("adapter", "")
         found = g.a.found()
         setup = self._setup(g.id) if self._setup_supported(g) else {}
+        if game_kinds.ps2(g.m) and g.a.source_state().get("running") and not found:
+            setup = dict(phase="installing", step="unpack")
         by_card = {}
         for i, it in enumerate(items):
             if it.get("kind") != "heading":
@@ -173,6 +175,8 @@ class BuildPage:
                 installing = setup.get("phase") in ("installing", "updating")
                 text = ("@t5.folder_old" if g.a.setup_root() else missing_hint(g.a) or
                         ("@build.game_text" if self._setup_supported(g) else "@build.game_folder_text"))
+                if game_kinds.ps2(g.m) and not self._setup_supported(g):
+                    text = game_kinds.text(g.m, "onboarding_hint")
                 card("game", "@build.card.game", text, "work" if installing else "todo", game_items,
                      note=self._setup_progress_text(setup) if installing else "")
             elif any(it.get("id") == "coexistence" for _i, it in game_items):
@@ -187,9 +191,9 @@ class BuildPage:
                 # one says what is wrong with it (it used to say "no bundled build tools" for every T4 folder).
                 folder = next((it for _i, it in game_items if it.get("id") == "folder"), None)
                 ok = folder is None or bool(folder.get("ok"))
-                files_first = ok and adapter == "t4"
-                card("game", "@build.card.game", "@build.folder_in_use" if ok else (folder.get("note") or folder.get("hint")
-                                                                                   or "@t4.portable_required"),
+                files_first = ok and game_kinds.recomp(g.m)
+                problem = game_kinds.text(g.m, "portable_required") if game_kinds.ps2(g.m) else "@t4.portable_required"
+                card("game", "@build.card.game", "@build.folder_in_use" if ok else (folder.get("note") or folder.get("hint") or problem),
                      "done" if ok else "todo", game_items)
             else:
                 card("game", "@build.card.game", "@t4.portable_required", "todo", game_items)
@@ -312,6 +316,8 @@ class BuildPage:
                 main["lead"] = "@build.lead_tools"
             elif state.get("result") and state["result"] not in FINISHED:
                 main["lead"] = state["result"]
+            elif game_kinds.ps2(g.m):
+                main["lead"] = "@ps2.lead_ready"
             elif low_high and not g.a.ready():
                 main["lead"] = i18n.message(lead_key[1:], low=low_high[0], high=low_high[1])
         return main

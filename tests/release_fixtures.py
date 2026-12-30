@@ -15,7 +15,9 @@ from openrecomp import updater as _ed
 T5DR_REPO, T5DR_ID = "TheWishin/T5DROnline", "1423117739"
 T4_REPO, T4_ID = "TheWishin/Tekken4Recomp", "1435747302"
 LAUNCHER_REPO, LAUNCHER_ID = "TheWishin/OpenRecomp-FGC", "1439720330"
-IDS = {T5DR_REPO: T5DR_ID, T4_REPO: T4_ID, LAUNCHER_REPO: LAUNCHER_ID}
+PS2 = {"t5ps2": ("TheWishin/tekken5rollback", "1517115431", "Tekken5-Rollback"),
+       "tag1": ("TheWishin/TekkenTagRollback", "1517115078", "TekkenTag-Rollback")}
+IDS = {T5DR_REPO: T5DR_ID, T4_REPO: T4_ID, LAUNCHER_REPO: LAUNCHER_ID, **{repo: rid for repo, rid, _n in PS2.values()}}
 TEST_SEED = bytes(range(32))
 
 
@@ -97,6 +99,7 @@ class FakeGitHub:
         self.releases = {repo: [] for repo in IDS}
         self.files = {}
         self.redirect = redirect
+        self.private = set()             # repositories that answer 404, as one that is not public yet
         self.requests = []
         fake = self
 
@@ -107,6 +110,8 @@ class FakeGitHub:
             def do_GET(self):
                 fake.requests.append(self.path)
                 path = urllib.parse.urlsplit(self.path).path
+                if any(path.startswith(f"/repos/{repo}/") for repo in fake.private):
+                    return self._send(404, b'{"message": "Not Found"}')
                 for repo in fake.releases:
                     if path == f"/repos/{repo}/releases/latest":
                         stable = [r for r in fake.releases[repo] if not r["draft"] and not r["prerelease"]]
@@ -190,6 +195,33 @@ class FakeGitHub:
         if signed:
             assets["SHA256SUMS.sig"] = t4_signature(tag[1:], sums, seed)
         return self.add(T4_REPO, tag, assets, prerelease=prerelease)
+
+
+def ps2_signature(version, sums_bytes, seed=TEST_SEED):
+    """SHA256SUMS.sig of a PS2 game's release, as that project's launcher/release_sig.py writes it."""
+    public = public_key(seed)
+    statement = (f"ps2-rollback-release-signature-v1\nversion={version}\n"
+                 f"sums-sha256={hashlib.sha256(sums_bytes).hexdigest()}\n").encode("utf-8")
+    return json.dumps(dict(format="ps2-rollback-release-sig/1", version=version,
+                           key=hashlib.sha256(public).hexdigest()[:16],
+                           signature=sign(statement, seed).hex())).encode("utf-8")
+
+
+def add_ps2(github, game, version="0.1.0-beta.1", data=None, signed=True, seed=TEST_SEED, prerelease=True, **options):
+    """A PS2 game's release with its four assets; `data` = a real zip instead of the synthetic one."""
+    repo, _rid, name = PS2[game]
+    if data is None:
+        import ps2_fixtures
+        top = f"{name}-v{version}/"
+        data = zip_bytes([(top + path, text) for path, text in ps2_fixtures.files(game, version, **options).items()])
+    file = f"{name}-v{version}-Windows-x64.zip"
+    source = f"{name}-v{version}-source.zip"
+    sums = (f"{hashlib.sha256(data).hexdigest()}  {file}\n"
+            f"{hashlib.sha256(b'source').hexdigest()}  {source}\n").encode()
+    assets = {file: data, source: b"source", "SHA256SUMS": sums}
+    if signed:
+        assets["SHA256SUMS.sig"] = ps2_signature(version, sums, seed)
+    return github.add(repo, "v" + version, assets, prerelease=prerelease)
 
 
 def launcher_signature(channel, tag, sums_bytes, seed=TEST_SEED):

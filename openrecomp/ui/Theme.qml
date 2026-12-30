@@ -19,7 +19,15 @@ QtObject {
     readonly property bool quiet: calm && !highContrast
     property bool reducedMotion: false
     property string gameKind: ""
-    readonly property color gameAccent: gameKind === "t4" ? "#71CBE5" : gameKind === "t5dr" ? (quiet ? "#C8394F" : "#D11F3F") : "#D3B59D"
+    function ps2Artwork(game) {
+        if (game === "t5ps2") return "assets/ps2-summit.svg"
+        if (game === "tag1") return "assets/ps2-crossing.svg"
+        return ""
+    }
+    property bool landscape: true          // false: this package has no picture files
+    readonly property string gameArtwork: highContrast || !landscape ? "" : ps2Artwork(gameKind)
+    readonly property color gameAccent: gameKind === "t5ps2" ? "#E8A33D" : gameKind === "tag1" ? "#4FC3A1" :
+                                        gameKind === "t4" ? "#71CBE5" : gameKind === "t5dr" ? (quiet ? "#C8394F" : "#D11F3F") : "#D3B59D"
     readonly property color ground: highContrast ? "#000000" : quiet ? "#0F1012" : gameKind === "t4" ? "#0D141D" : gameKind === "t5dr" ? "#100C10" : "#0E0F11"
     readonly property color card: highContrast ? "#080808" : quiet ? "#17191C" : gameKind === "t4" ? "#172330" : gameKind === "t5dr" ? "#1B1118" : "#16181C"
     readonly property color raised: highContrast ? "#161616" : quiet ? "#212327" : gameKind === "t4" ? "#233342" : gameKind === "t5dr" ? "#29171F" : "#202328"
@@ -31,7 +39,8 @@ QtObject {
     readonly property color selected: highContrast ? "#FFFFFF" : "#F2EFE6"
     readonly property color inkHelp: highContrast ? "#292929" : "#50535A"
     readonly property color border: highContrast ? "#999999" : quiet ? "#3A3D44" : "#454A53"
-    readonly property color focus: highContrast ? "#FFFFFF" : gameKind === "t4" ? "#CDEBF5" : gameKind === "t5dr" ? (quiet ? "#E8566A" : "#F13B56") : "#E9C5A7"
+    readonly property color focus: highContrast ? "#FFFFFF" : ps2Artwork(gameKind) ? readableAccent(gameAccent) :
+                                   gameKind === "t4" ? "#CDEBF5" : gameKind === "t5dr" ? (quiet ? "#E8566A" : "#F13B56") : "#E9C5A7"
     readonly property color primaryFill: highContrast ? selected : gameKind === "t5dr" ? (quiet ? "#A3283C" : "#B51232") : readableAccent(gameAccent)
     readonly property color primaryText: highContrast ? ground : gameKind === "t5dr" ? "#FFFFFF" : ground
     readonly property color highlightStart: highContrast || quiet ? highlighted : gameKind === "t5dr" ? "#8D2F12" : highlighted

@@ -35,7 +35,7 @@ Rectangle {
     Row {
         x: 40; width: card.dataWidth; height: parent.height
         Repeater {
-            model: [{key:"name", value:card.player.name, part:.25}, {key:"rank", value:card.player.rank, part:.17}, {key:"rating", value:card.player.rating, part:.11}, {key:"main", value:card.player.main, part:.15}, {key:"status", value:card.player.status, part:.15}]
+            model: [{key:"name", value:card.player.name, part:.22}, {key:"rank", value:card.player.rank, part:.17}, {key:"rating", value:card.player.rating, part:.14}, {key:"main", value:card.player.main, part:.13}, {key:"status", value:card.player.status, part:.18}]
             Item {
                 required property var modelData
                 width: card.dataWidth * modelData.part; height: card.height
@@ -45,6 +45,7 @@ Rectangle {
                     objectName: parent.modelData.key === "name" ? "arcadePlayerName" : parent.modelData.key === "status" ? "arcadePlayerStatus" : "arcadePlayerCell"
                     x: parent.modelData.key === "rank" && card.player.plate ? 36 : 0; width: parent.width - x - 6; anchors.verticalCenter: parent.verticalCenter
                     text: parent.modelData.value || ""; textFormat: Text.PlainText; elide: Text.ElideRight
+                    fontSizeMode: Text.HorizontalFit; minimumPixelSize: Theme.onlinePx(11)
                     Accessible.name: text
                     color: parent.modelData.key === "rank" ? Theme.rankGold : card.warmSelection || parent.modelData.key === "name" ? Theme.text : Theme.muted
                     font.family: card.root.sans; font.pixelSize: Theme.onlinePx(14); font.weight: parent.modelData.key === "name" ? Font.DemiBold : Font.Normal
@@ -52,7 +53,7 @@ Rectangle {
             }
         }
         Item {
-            width: card.dataWidth * .17; height: card.height
+            width: card.dataWidth * .16; height: card.height
             opacity: card.player.selected || card.player.focused ? 0 : 1
             Row {
                 x: 0; spacing: 2; anchors.verticalCenter: parent.verticalCenter

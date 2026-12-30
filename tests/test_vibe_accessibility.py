@@ -8,7 +8,7 @@ from PySide6.QtGui import QColor, QImage
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 
 from test_accessibility import contrast
-from test_ui_loads import spin
+from test_ui_loads import spin, until
 import test_ui_polish
 from tools.online_shots import scene
 
@@ -98,8 +98,9 @@ class VibeBackdropContrast(unittest.TestCase):
                 for game in ("t4", "t5dr"):
                     theme.setProperty("gameKind", game)
                     backdrop.setProperty("scene", dict(theme=game, source=QUrl.fromLocalFile(str(image_path)).toString()))
-                    spin(220)
-                    self.assertGreater(art.property("opacity"), 0)
+                    # the picture loads in the background, then fades in: measure at its full strength
+                    self.assertGreater(theme.property("artStrength"), 0)
+                    self.assertTrue(until(lambda: art.property("opacity") == theme.property("artStrength")))
                     ground = rgb(theme.property("ground"))
                     atmosphere = rgb(backdrop.property("atmosphere"))
                     # The brightest gradient and a streak are a conservative art underlay.

@@ -2,6 +2,7 @@
 import importlib.util
 
 from .base import Generic, Missing
+from .. import ps2_games
 
 
 def _has_code(kind):
@@ -40,11 +41,15 @@ def make(manifest, config):
                 if legacy_install(root):
                     return LegacyT5DR(manifest, config, root)
                 return T5DR(manifest, config, root)
-        elif kind == "t4":
-            from .t4 import T4, configured_problem, find_root
+        elif kind == "t4" or ps2_games.is_game(manifest):
+            if kind == "t4":
+                from .t4 import T4 as Game, configured_problem, find_root
+            else:
+                from .ps2 import PS2 as Game
+                from .ps2_install import configured_problem, find_root
             root = find_root(manifest, config)
             if root:
-                return T4(manifest, config, root)
+                return Game(manifest, config, root)
             wrong = configured_problem(manifest, config)
             if wrong:
                 missing = Missing(manifest, config)

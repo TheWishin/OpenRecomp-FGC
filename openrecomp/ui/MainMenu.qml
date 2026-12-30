@@ -46,6 +46,7 @@ Item {
             width: parent.width; spacing: 8
             height: Math.max(0, Math.min(270, menu.height - identity.y - playerDetails.height - recentStats.height - 2 * identity.spacing - 16))
             clip: true
+            visible: height >= 120       // no place for whole pictures with their names: none
             Repeater {
                 model: menu.m.fighters || []
                 FighterPortrait { required property var modelData; required property int index; width: (parent.width - 16) * (index === 0 ? .52 : .24); height: parent.height; source: modelData.image || ""; name: modelData.name || ""; showcase: index === 0 }

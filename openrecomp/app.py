@@ -12,7 +12,7 @@ from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent, QFont, QFon
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow  # noqa: F401 -- so the scene's root comes back as a QQuickWindow
 
-from . import adapters, file_dialog, i18n, launcher_prefs, manifest as mf, safety, stall, ui_sound
+from . import adapters, file_dialog, game_kinds, i18n, launcher_prefs, manifest as mf, safety, stall, ui_sound
 from .nav import Game, Nav
 from .nav_drawer import ONLINE_IDLE, lobby_activity, setup_activity
 from .pad import HidPlayStationReader, Pads, PlayStationReader, XInputReader
@@ -860,7 +860,7 @@ class Backend(QObject, GameSetupBackend):
 
     def _sync_timers(self):
         running = any(g.a.running() for g in self.nav.games)
-        return_pad = any(g.m.get("adapter") == "t4" and g.a.running() for g in self.nav.games)
+        return_pad = any(game_kinds.return_chord(g.m) and g.a.running() for g in self.nav.games)
         visible = self.window is None or (self.window.isVisible() and not self.window.windowState() & Qt.WindowMinimized)
         self._input_active = visible and (self.window is None or self.window.isActive()
                                          or os.environ.get("OPENRECOMP_PAD_ALWAYS") == "1")
@@ -877,7 +877,7 @@ class Backend(QObject, GameSetupBackend):
     def _tick(self, dt=None):
         dt = TICK_MS / 1000.0 if dt is None else dt
         running = any(g.a.running() for g in self.nav.games)
-        if any(g.m.get("adapter") == "t4" and g.a.running() for g in self.nav.games):
+        if any(game_kinds.return_chord(g.m) and g.a.running() for g in self.nav.games):
             if self.pads.return_requested(dt):
                 self.nav.act("returnGame", device=self.pads.kind)
         else:

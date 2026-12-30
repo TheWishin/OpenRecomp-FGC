@@ -80,7 +80,7 @@ def _hash_files(entries, text=False):
 def source_fingerprint(root):
     # Same omissions as the release bundle; CRLF checkouts match git archive's LF.
     omitted = {"icon.ico", "icon.svg", "logo-mark-light.svg", "logo-mark.svg",
-               "logo-wordmark-light.svg", "logo-wordmark.svg"}
+               "logo-wordmark-light.svg", "logo-wordmark.svg", "ps2-summit.svg", "ps2-crossing.svg"}
     entries = []
     for folder in ("openrecomp", "games"):
         for name, path in _files(Path(root) / folder):

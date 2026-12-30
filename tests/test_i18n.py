@@ -47,6 +47,8 @@ def untranslated_literals(source):
             for child in ast.walk(node):
                 if isinstance(child, ast.Return):
                     ignore(child.value)  # adapter setting IDs, never display labels
+        elif isinstance(node, ast.FunctionDef) and node.name == "_ps2_net_log":
+            ignore(node)  # logs/net.log for the problem report, in English as the games' own launchers write it
         elif isinstance(node, ast.Subscript):
             ignore(node.slice)  # field names, never their values
         elif isinstance(node, ast.Dict):
@@ -60,14 +62,14 @@ def untranslated_literals(source):
                 ignore(node.elts[0])
         elif (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add)
               and isinstance(node.left, ast.Constant)
-              and node.left.value in ("@t4.tools.", "@t4.network.", "@netext.", "@arcade.")):
+              and node.left.value in ("@t4.tools.", "@t4.network.", "@netext.", "@arcade.", "@ps2.")):
             ignore(node.left)  # fixed catalog families; complete keys remain checked below
         elif isinstance(node, ast.Compare):
             for child in (node.left, *node.comparators):
                 if isinstance(child, (ast.Constant, ast.Tuple, ast.List)):
                     ignore(child)  # action IDs and core protocol values
         elif isinstance(node, ast.Assign):
-            if any(isinstance(t, ast.Name) and t.id in ("GLYPHS", "TRAIL", "OSK", "ONLINE_KEYS", "BACK_SOURCE", "LAYOUT", "TK_MODULES", "__all__") for t in node.targets):
+            if any(isinstance(t, ast.Name) and t.id in ("GLYPHS", "TRAIL", "OSK", "ONLINE_KEYS", "BACK_SOURCE", "LAYOUT", "TK_MODULES", "__all__", "NATIVE", "LOGGED", "SWITCHES", "LISTS", "ORDER") for t in node.targets):
                 ignore(node.value)  # physical button names, keyboard keys, exports
             if any(isinstance(t, ast.Name) and t.id in ("PREFLIGHT_SCRIPT", "WORKER", "AUTHENTICODE_SCRIPT") for t in node.targets):
                 ignore(node.value)  # internal PowerShell wrappers, never screen copy
@@ -101,6 +103,21 @@ def untranslated_literals(source):
                 ignore(node.args[1])
             elif name == "say" and node.args:
                 check_display(node.args[0])
+            elif (name == "text" and isinstance(node.func, ast.Attribute)
+                  and isinstance(node.func.value, ast.Name) and node.func.value.id == "game_kinds"
+                  and len(node.args) > 1 and isinstance(node.args[1], ast.Constant)):
+                suffix = node.args[1]
+                for prefix in ("t4.", "ps2."):
+                    if prefix + suffix.value not in english:
+                        errors.append((suffix.lineno, prefix + suffix.value))
+                ignore(suffix)
+            elif name == "message" and node.args and isinstance(node.args[0], ast.BinOp) and isinstance(
+                    node.args[0].left, ast.Attribute) and node.args[0].left.attr == "iso_prefix":
+                suffix = node.args[0].right
+                for prefix in ("iso.", "ps2.iso_"):
+                    if prefix + suffix.value not in english:
+                        errors.append((suffix.lineno, prefix + suffix.value))
+                ignore(suffix)
             elif name == "message" and node.args:
                 for key in ast.walk(node.args[0]):
                     if isinstance(key, ast.Constant) and isinstance(key.value, str) and key.value not in english:
@@ -124,6 +141,19 @@ def untranslated_literals(source):
 
     # These are filenames, environment variables, technical units, and protocol identifiers.
     technical = {
+        # PS2 release files, player flags, lobby modules and shared adapter identifiers.
+        "ps2", "ps2play", "ps2play.exe", "bin", "game.dll", "profile.json", "build_id.txt", "game.log",
+        "disc.txt", "result.json", "status.json", "-settings.json", "-online", "match-", "-report-", "tls://",
+        "PS2G_NET", "net_used", "session_data", "PS2G_NET_ROLLBACK", "TEKKEN4_NET", "t4_iso_verified", "_iso_verified", "ps2lobby", "_openrecomp_ps2lobby_",
+        "set_char", "proto", "buildid", "little", "--game", "--root", "--iso", "--force", "-X", "utf8", "-u",
+        "sharp", "software", "d3d11", "Direct3D 11", "unpack", r"\s*[0-9a-fA-F]{64}\s*", "pending-[a-z0-9_]{8}",
+        "ps2core", "gameprofile", "disc_probe", "_openrecomp_ps2core_", "ps2.iso_wrong", "ps2.iso_other_copy",
+        "PS2L_GAME", "RECOMPLAUNCHER", "ps2.iso_unknown_disc", "ps2.iso_damaged", "ps2.iso_not_game",
+        "ps2.iso_other_disc", "start ", "_online_started_sent", "_online_playing_sent", "invalid_result",
+        "end_report", "read_session", "linked",
+        "iso.", "ps2.iso_", "changed", ".support.", "ps2.exit_stuck", "ps2.exit_graphics",
+        "zip_invalid", "zip_too_large", "install_busy", "install_failed", "install_invalid",
+        "choose_game_folder", "folder_not_install",
         "mixed", "keyboard_controller", "controls_set_local_setup", "controls_set_online_player",  # controls routing IDs
         "controls_fix_keyboard_overlap",  # keyboard-conflict repair action
         "p%d_%s", "directions", "attacks", ".bak", "UP", "LEFT", "DOWN", "RIGHT",  # keyboard summaries and backup suffix
@@ -143,7 +173,7 @@ def untranslated_literals(source):
         "rb_cost.txt", ".t5_netext", r"[a-z]{2,3}(?:-[A-Z]{2})?",
         "_items_", "_view_", "source:", "text:", "space", "del", "done", "random", "reload", "nt", "utf-8", "w", "replace",
         "folder", "file", "dir", "action", "dev", "auto", "1080p", "1440p", "4K", "SLUS-20328", "T5DR Online",
-        "launcher", "runtime", "sse41", "sse2", "core.py", "t4core.py", "t4_launcher.pyw", "t5dr_launcher.pyw", "t5dr.exe",
+        "launcher", "runtime", "sse41", "sse2", "core.py", "t4core.py", "t4_launcher.pyw", "t5dr_launcher.pyw", "ps2_launcher.pyw", "\\launcher\\", "t5dr.exe",
         "reports", "t4-report-", "Tekken 4 Online",  # T4 report folder, temporary prefix and lobby metadata
         "openrecomp-release.json", ".git", "TEKKEN/DATA.BIN", "IRX/IOPRP243.IMG", "t4-game-files.json",  # T4 folder checks and game files (0.1.3)
         "T5DR Online.exe", "T5DROnline", "online.json", "release.json", "lobby", "t5lobby", "tools", "data",

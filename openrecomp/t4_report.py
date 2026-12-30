@@ -1,4 +1,4 @@
-"""Bounded, text-only T4 diagnostics. No game tools are imported or run to make a report."""
+"""Bounded, text-only diagnostics for the PS2 ports. No game tools run to make a report."""
 import ipaddress
 import json
 import os
@@ -15,7 +15,7 @@ TOTAL_CAP = 6 * 1024 * 1024
 PRIVATE_KEY = re.compile(
     r"(?i)(token|password|passwd|secret|authorization|cookie|email|contact|username|"
     r"computer[_-]?name|host[_-]?name|user[_-]?name|player[_-]?name|account[_-]?name|"
-    r"session[_-]?key|api[_-]?key|recovery|(?:^|_)name$)")
+    r"session[_-]?key|api[_-]?key|PS2G_NET_(?:KEY|NAMES)|recovery|(?:^|_)name$)")
 
 
 class Cleaner:
@@ -40,6 +40,8 @@ class Cleaner:
         text = re.sub(r"[\w.+%-]+@[\w.-]+\.[a-zA-Z]{2,}", "[email]", text)
         text = re.sub(r"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9_./+=-]+", r"\1 [secret]", text)
         text = re.sub(r"(?i)(https?://)[^/\s:@]+:[^/\s@]+@", r"\1[secret]@", text)
+        # A match's environment can appear in a start diagnostic. Drop the entire line, including both names.
+        text = re.sub(r"(?im)^.*\bPS2G_NET_(?:KEY|NAMES)\b.*$", "[private]", text)
         text = re.sub(
             r"(?i)([\"']?[\w.-]*(?:token|password|passwd|secret|authorization|cookie|api[_-]?key|"
             r"session[_-]?key|user[_-]?name|computer[_-]?name|host[_-]?name|player[_-]?name|account[_-]?name|"
@@ -136,11 +138,12 @@ def _candidates(root):
         return []
 
 
-def build(root, home, dest, note="", private=(), build_lines=(), save_dir=None, version="dev"):
+def build(root, home, dest, note="", private=(), build_lines=(), save_dir=None, version="dev",
+          product="Tekken 4 Online", prefix="T4", build_id=""):
     """Write a cleaned report; filenames in the archive never contain original paths or player names."""
     cleaner = Cleaner((str(root), str(home)), private)
     members = {
-        "report.txt": cleaner.text("Tekken 4 Online\nVersion: " + version + "\n" + note),
+        "report.txt": cleaner.text(product + "\nVersion: " + version + "\n" + note),
         "system.txt": cleaner.text("\n".join(("OS: " + platform.system() + " " + platform.release(),
                                             "Machine: " + platform.machine(), "Python: " + platform.python_version(),
                                             "CPU count: " + str(os.cpu_count())))),
@@ -183,7 +186,10 @@ def build(root, home, dest, note="", private=(), build_lines=(), save_dir=None, 
         if text is not None:
             members[f"logs/launcher-{index}.log"] = cleaner.text(text)
     if build_lines:
-        members["compile/launcher-build.log"] = cleaner.text("\n".join(build_lines)[-FILE_CAP:])
+        tail = "\n".join(build_lines)
+        if len(tail) > FILE_CAP:
+            tail = tail[-FILE_CAP:].partition("\n")[2]
+        members["compile/launcher-build.log"] = cleaner.text(tail)
     members["build_identity.json"] = json.dumps({"available": False})
     identities = [Path(root) / "build_identity.json"] + [p for p in paths if p.name == "build_identity.json"]
     identities = [p for p in identities if _plain(root, p)]
@@ -197,14 +203,17 @@ def build(root, home, dest, note="", private=(), build_lines=(), save_dir=None, 
         if isinstance(identity, dict):
             members["build_identity.json"] = json.dumps(cleaner.document(identity), indent=2, ensure_ascii=False)
             break
+    if build_id:
+        members["build_identity.json"] = json.dumps({"build_id": build_id})
     remaining = TOTAL_CAP
     for name, data in members.items():
         data = data.encode("utf-8") if isinstance(data, str) else data
         members[name] = data[:min(FILE_CAP, remaining)]
         remaining -= len(members[name])
-    members["contents.txt"] = "Tekken 4 cleaned diagnostic report\n" + "\n".join(members) + "\n"
+    title = "Tekken 4" if prefix == "T4" else product
+    members["contents.txt"] = title + " cleaned diagnostic report\n" + "\n".join(members) + "\n"
     Path(dest).mkdir(parents=True, exist_ok=True)
-    path = Path(dest) / ("T4-report-" + uuid.uuid4().hex[:12] + ".zip")
+    path = Path(dest) / (prefix + "-report-" + uuid.uuid4().hex[:12] + ".zip")
     try:
         # Stored text keeps both packed size and expansion ratio within the server's limits.
         with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_STORED) as archive:

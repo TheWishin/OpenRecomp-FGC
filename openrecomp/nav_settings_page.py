@@ -1,7 +1,7 @@
 """The Settings section as grouped cards: Display & graphics, Controls, Online, Audio, Offline & training, Replays,
 Updates, Advanced. No Qt. The rows stay the adapter's own settings (same ids, same setters); this module only sorts
 them into groups, adds the group headings and the launcher's update rows, and builds the page's view."""
-from . import i18n, ui_sound
+from . import game_kinds, i18n, ui_sound
 
 GROUPS = ("display", "controls", "online", "audio", "offline", "replays", "updates", "advanced")
 GROUP_LABELS = {"display": "@settings_ui.group.display", "controls": "@settings_ui.group.controls",
@@ -18,7 +18,7 @@ GROUP_OF = {
     "stage_blur": "display", "resolution": "display", "fullscreen": "display", "fullscreen_exclusive": "display",
     "aa": "display", "hud": "display", "anisotropic": "display", "aspect": "display", "progressive": "display",
     "pad_bindings": "controls", "screen_side": "controls", "always_left": "controls",
-    "input_delay": "online", "spectators": "online", "spectators_ranked": "online", "auto_spectate": "online",
+    "netcode": "online", "input_delay": "online", "spectators": "online", "spectators_ranked": "online", "auto_spectate": "online",
     "mute": "audio", "sound": "audio", "ui_sounds": "audio", "ui_sound_volume": "audio",
     "training": "offline", "practice": "offline", "unlock_stages": "offline", "unlock_items": "offline",
     "unlock_all": "offline",
@@ -108,12 +108,17 @@ class SettingsPage:
                 continue
             iid = item.get("id") or ""
             group = item.get("group") or GROUP_OF.get(iid) or "advanced"
+            if game_kinds.ps2(g.m) and iid in ("filter", "renderer", "show_fps", "volume"):
+                group = "audio" if iid == "volume" else "display"
             item["settingsGroup"] = group
             by_group[group].append(item)
         page = []
         for group in GROUPS:
             if by_group[group]:
-                page.append(dict(kind="heading", label=GROUP_LABELS[group], note=GROUP_NOTES[group],
+                note = GROUP_NOTES[group]
+                if group == "online" and any(row.get("id") == "netcode" for row in by_group[group]):
+                    note = "@ps2.online_note"        # the PS2 games: no question who may watch
+                page.append(dict(kind="heading", label=GROUP_LABELS[group], note=note,
                                  settingsGroup=group))
                 page += by_group[group]
         return page

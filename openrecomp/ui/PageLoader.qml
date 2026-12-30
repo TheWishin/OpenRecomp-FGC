@@ -1,13 +1,14 @@
 import QtQuick
 
-// Keep only the visible page alive. Initial properties are set before its bindings run.
+// Keep only the visible page alive. Initial properties are set before its bindings run. A page is made in one go (about
+// 40 ms): one that loads in slices is torn down half made when the player is faster, which crashed (test_page_change).
 Loader {
     id: loader
     objectName: "pageLoader"
     required property var root
     required property string page
     property string pageName: ""
-    asynchronous: true
+    asynchronous: false
     visible: active
     function loadPage() {
         if (active && page) setSource(page, {root: root, objectName: pageName})

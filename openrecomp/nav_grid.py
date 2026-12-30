@@ -1,16 +1,32 @@
 """Fighter grid actions and view."""
-from . import i18n
+from . import game_kinds, i18n
 from .nav_common import GRID_COLS, uri
 
 
 class Grid:
+    def _tag_team(self):
+        return game_kinds.ps2(self.game.m) and self.game.id == "tag1"
+
     def _fighter_list(self):
-        return [dict(key="random", name="@random", image="")] + self.game.a.fighters()
+        roster = self.game.a.fighters()
+        if self._tag_team() and self.team_lead:
+            roster = [f for f in roster if f["key"] != self.team_lead]
+        return [dict(key="random", name="@random", image="")] + roster
+
+    def _grid_choice(self):
+        chosen = self.game.a.chosen_fighter()
+        if self._tag_team():
+            lead, _, partner = chosen.partition("+")
+            return (partner or "random") if self.team_lead else lead
+        return chosen
 
     def _open_fighters(self):
         self.overlay = "fighters"
+        self.team_lead = ""
+        self._focus_fighter(self._grid_choice())
+
+    def _focus_fighter(self, chosen):
         keys = [f["key"] for f in self._fighter_list()]
-        chosen = self.game.a.chosen_fighter()
         self.grid_focus = keys.index(chosen) if chosen in keys else 0
 
     def _fighters(self, a):
@@ -29,12 +45,23 @@ class Grid:
             elif i // GRID_COLS < (n - 1) // GRID_COLS:
                 self.grid_focus = n - 1
         elif a == "back":
+            if self._tag_team() and self.team_lead:
+                lead, self.team_lead = self.team_lead, ""
+                self._focus_fighter(lead)
+                return
             self.overlay = None
         elif a == "x":
             self._cycle_costume(items[i])
         elif a == "confirm":
+            key = items[i]["key"]
+            if self._tag_team():
+                if not self.team_lead:
+                    self.team_lead = key
+                    self._focus_fighter(self._grid_choice())
+                    return
+                key = self.team_lead + "+" + key
             if not self._dry(i18n.message("dry_save", name=items[i]["name"])):
-                self.game.a.set_fighter(items[i]["key"])
+                self.game.a.set_fighter(key)
             self.overlay = None
 
     def _cycle_costume(self, fighter):
@@ -59,13 +86,18 @@ class Grid:
 
     def _view_fighters(self, v):
         items = self._fighter_list()
-        chosen = self.game.a.chosen_fighter()
+        chosen = self._grid_choice()
+        if self._tag_team():
+            v["fighterTitle"] = "@ps2.partner" if self.team_lead else "@ps2.lead_fighter"
         main = self.game.a.main_fighter()
         v["grid"] = dict(main=main, cells=[dict(index=i, name=f["name"], main=f["name"] == main, image=uri(f["image"]), random=f["key"] == "random", focused=i == self.grid_focus, chosen=f["key"] == chosen)
                                            for i, f in enumerate(items)],
                          mosaic=[uri(f["image"]) for f in items[1:5] if f["image"]])
         v["hint"] = "@fighter_hint"
-        v["prompts"] = [self.prompt("confirm", "@choose"), self.prompt("back", "@close")]
+        if game_kinds.ps2(self.game.m):
+            v["hint"] = v["fighterTitle"]
+        v["prompts"] = [self.prompt("confirm", "@choose"),
+                        self.prompt("back", "@back" if self._tag_team() and self.team_lead else "@close")]
         costume = self._costume_view(items[min(self.grid_focus, len(items) - 1)]) if items else dict(show=False)
         v["grid"]["costume"] = costume
         if costume["show"]:

@@ -12,10 +12,14 @@ import os
 from . import manifest as mf
 
 MAX_REMEMBERED = 12
-_MARKERS = {"t4": (("launcher", "t4core.py"),), "t5dr": (("launcher", "core.py"),)}
+_MARKERS = {"t4": (("launcher", "t4core.py"),), "t5dr": (("launcher", "core.py"),),
+            "t5ps2": (("launcher", "ps2core.py"), ("games", "t5ps2", "profile.json")),
+            "tag1": (("launcher", "ps2core.py"), ("games", "tag1", "profile.json"))}
 # Beside the launcher only the names a bundle zip / Setup gives a game folder; a developer's checkouts there are no
 # installs of a player (they have no release marker either).
-_FOLDER_GLOB = {"t4": ("T4",), "t5dr": ("T5DR-Online-*",)}
+_FOLDER_GLOB = {"t4": ("T4",), "t5dr": ("T5DR-Online-*",),
+                "t5ps2": ("Tekken5Rollback*", "Tekken5-Rollback-*"),
+                "tag1": ("TekkenTagRollback*", "TekkenTag-Rollback-*")}
 
 
 def _key(path):

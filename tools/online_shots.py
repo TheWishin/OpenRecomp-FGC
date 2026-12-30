@@ -24,7 +24,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
 
-from openrecomp import i18n  # noqa: E402
+from openrecomp import i18n, ps2_games  # noqa: E402
 from openrecomp.nav import Game, Nav  # noqa: E402
 from test_online_nav import Lobby  # noqa: E402
 from test_online_page import lobby_snapshot  # noqa: E402
@@ -79,6 +79,10 @@ class SyntheticOnline(Lobby):
             profiles=True, leaderboard=True, community_stats=True, community=True,
             room_tables=True, tournaments=True, spectating=True, account_tools=True,
             account_blocks=True, strict=game != "t4", online_feel=game != "t4")
+        if game in ps2_games.GAMES:
+            self.m.update(next(m for m in ps2_games.manifests() if m["id"] == game))
+            self.snapshot["capabilities"].update(ps2_lobby=True, t4_lobby=False, ranked=False, strict=False,
+                                                 online_feel=False, direct_available=False)
         self.snapshot["netext"] = dict(online_feel="balanced")
         self.snapshot.update(
             rooms=[dict(id="r1", name="Evening practice", host="Rival", status="open", size=4,
@@ -206,6 +210,11 @@ def scene(game, chapter, language, nav_type=Nav, text_size=100, high_contrast=Fa
         if phase in ("matched", "starting"):
             adapter.snapshot["match"].update(id="sample-match", seconds=27, delay=dict(auto=True, frames=2),
                 first_to=2, rounds=3, ping_path="direct", opponent_ready=phase == "starting", mode="casual")
+        if game != "t5":       # these games name the two sides; the PS2 games also the netcode the match uses
+            adapter.snapshot["match"]["sides"] = [dict(name="Me", rank="3rd Dan", you=True), dict(name="Rival", rank="2nd Dan")]
+        if game in ps2_games.GAMES and phase in ("playing", "result", "result_sent"):
+            adapter.snapshot["match"]["net_row"] = dict(k="@ps2.netcode_used", v=i18n.message(
+                "ps2.net_line", netcode="@rollback", delay=i18n.message("ps2.net_frames", count=2, ms="33")))
         if requested == "matched_picks":
             adapter.snapshot["match"].update(you_char="f4", opp_char="f2")
     if requested == "challenge_incoming":

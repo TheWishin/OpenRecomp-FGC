@@ -26,7 +26,7 @@ def online_environment(env):
     """Only game-network switches determine mode; graphics/diagnostics do not."""
     env = env or {}
     return any(str(env.get(key, "")).strip() not in ("", "0", "off", "false")
-               for key in ("TEKKEN4_NET", "T5_NET_MATCH", "T5_NET", "T5_NET_MODE"))
+               for key in ("TEKKEN4_NET", "PS2G_NET", "T5_NET_MATCH", "T5_NET", "T5_NET_MODE"))
 
 
 class Store:

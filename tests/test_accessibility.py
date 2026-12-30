@@ -115,8 +115,8 @@ class ReadableTheme(unittest.TestCase):
         for path in (ROOT / "openrecomp/ui").glob("*.qml"):
             source = path.read_text(encoding="utf-8")
             for line in source.splitlines():
-                for expression in re.findall(r"\bfont\.pixelSize:\s*([^;\n}]+)", line):
-                    self.assertRegex(expression, r"Theme\.(px|onlinePx)\(", (path.name, expression))
+                for expression in re.findall(r"(?<!property int )\b(?:font\.pixelSize|basePx):\s*([^;\n}]+)", line):
+                    self.assertRegex(expression, r"Theme\.(px|onlinePx)\(|^whole\.basePx$", (path.name, expression))
 
     def test_shared_interaction_exposes_names_roles_and_noncolour_focus(self):
         source = (ROOT / "openrecomp/ui/Interaction.qml").read_text(encoding="utf-8")

@@ -249,27 +249,37 @@ Item {
         visible: !page.versus
         x: card.x + card.width + 20; y: card.y; width: page.width - 24 - x; height: card.height
         Flickable {
+            id: detailView
             anchors.fill: parent; anchors.margins: 28; clip: true; contentHeight: detail.height
             Column {
                 id: detail; width: parent.width; spacing: 12
                 Row {
                     objectName: "sessionFighterPortraits"
                     visible: !!page.vs.left && !page.versus
-                    width: parent.width; height: visible ? 160 : 0; spacing: 8
+                    width: parent.width; height: visible ? Math.max(84, Math.min(160, detailView.height - facts.height - 12)) : 0; spacing: 8      // smaller before a row below is cut
                     FighterPortrait { objectName: "resultOwnPortrait"; width: (parent.width - 8) / 2; height: parent.height; source: (page.vs.left || {}).art || ""; name: (page.vs.left || {}).fighter || (page.vs.left || {}).name || "" }
                     FighterPortrait { objectName: "resultPeerPortrait"; width: (parent.width - 8) / 2; height: parent.height; source: (page.vs.right || {}).art || ""; name: (page.vs.right || {}).fighter || (page.vs.right || {}).name || ""; mirrored: true }
                 }
-                OnlineStyle.SectionHeader { visible: !!text && text !== page.o.title; width: parent.width; text: page.d.title || "" }
-                OnlineStyle.HelpText { width: parent.width; text: page.d.lead || ""; visible: !!text && text !== page.o.message && text !== page.o.title }
-                Repeater {
-                    model: page.d.rows || []
-                    Column {
-                        required property var modelData; width: detail.width; spacing: 4
-                        OnlineStyle.FieldLabel { width: parent.width; text: parent.modelData.k || "" }
-                        Row {
-                            width: parent.width; spacing: 10
-                            Image { objectName: "cardPlate"; visible: !!parent.parent.modelData.plate; source: parent.parent.modelData.plate || ""; height: 30; width: visible ? 60 : 0; fillMode: Image.PreserveAspectFit; asynchronous: true; sourceSize.height: 60; anchors.verticalCenter: parent.verticalCenter }
-                            OnlineStyle.Value { width: parent.width - (parent.parent.modelData.plate ? 70 : 0); text: parent.parent.modelData.v || ""; color: parent.parent.modelData.accent ? Theme.readableAccent(page.root.v.accent) : Theme.text }
+                Column {
+                    id: facts; width: parent.width; spacing: 12
+                    OnlineStyle.SectionHeader { visible: !!text && text !== page.o.title; width: parent.width; text: page.d.title || "" }
+                    OnlineStyle.HelpText { width: parent.width; text: page.d.lead || ""; visible: !!text && text !== page.o.message && text !== page.o.title }
+                    Repeater {
+                        model: page.d.rows || []
+                        Item {
+                            id: pair
+                            required property var modelData; width: detail.width
+                            readonly property real plateWidth: modelData.plate ? 70 : 0
+                            readonly property bool oneLine: Theme.viewportScale < .85 && pairKey.implicitWidth + 24 + plateWidth + pairValue.implicitWidth <= width
+                            height: oneLine ? Math.max(pairKey.implicitHeight, pairLine.implicitHeight) : pairKey.height + 4 + pairLine.implicitHeight
+                            OnlineStyle.FieldLabel { id: pairKey; width: pair.oneLine ? implicitWidth : pair.width; text: pair.modelData.k || ""; color: pair.oneLine ? Theme.muted : Theme.text }
+                            Row {
+                                id: pairLine
+                                anchors.right: parent.right; y: pair.oneLine ? 0 : pairKey.height + 4
+                                width: pair.oneLine ? pair.plateWidth + pairValue.implicitWidth + 1 : pair.width; spacing: 10
+                                Image { objectName: "cardPlate"; visible: !!pair.modelData.plate; source: pair.modelData.plate || ""; height: 30; width: visible ? 60 : 0; fillMode: Image.PreserveAspectFit; asynchronous: true; sourceSize.height: 60; anchors.verticalCenter: parent.verticalCenter }
+                                OnlineStyle.Value { id: pairValue; width: parent.width - pair.plateWidth; text: pair.modelData.v || ""; color: pair.modelData.accent ? Theme.readableAccent(page.root.v.accent) : Theme.text }
+                            }
                         }
                     }
                 }

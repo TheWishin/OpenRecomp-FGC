@@ -3,6 +3,8 @@ from importlib import import_module as _import_feature   # (bound once: tests th
                                                        # to watch the lobby client's modules never see these)
 import inspect
 
+from .online_family import t4_family
+
 
 MODULES = (".t5_spectating", ".t5_tournaments", ".t5_profiles", ".t5_community",
            ".t5_accounts", ".t5_rules", ".t5_challenges", ".t5_moderation", ".t5_private_chat", ".t5_netext")
@@ -16,7 +18,7 @@ def _names(owner):
     own = getattr(owner, "online_feature_modules", None)
     if own is not None:
         return tuple(own)
-    return MODULES if owner.online_package == "t5lobby" and owner.online_game != "t4" else ()
+    return MODULES if owner.online_package == "t5lobby" and not t4_family(owner) else ()
 
 
 def enabled(owner):

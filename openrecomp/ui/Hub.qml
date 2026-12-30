@@ -201,8 +201,8 @@ Column {
             clip: true
             Rectangle { x: 0; y: 16; width: parent.width - 24; height: parent.height - 32; color: Theme.card; border.width: 1; border.color: hub.root.line }
             Image {
-                visible: !!hub.v.hero && hub.v.tabs.length > 0 && (hub.d.images || []).length === 0 && !hub.d.image
-                source: hub.v.hero || ""
+                visible: (!!hub.v.hero || !!Theme.gameArtwork) && hub.v.tabs.length > 0 && (hub.d.images || []).length === 0 && !hub.d.image
+                source: hub.v.hero || Theme.gameArtwork
                 width: 760; height: 760; x: 1160 - 640; y: 30
                 opacity: 0.22; asynchronous: true; mipmap: true; fillMode: Image.PreserveAspectFit
             }

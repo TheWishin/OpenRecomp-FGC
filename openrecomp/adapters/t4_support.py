@@ -12,13 +12,23 @@ from ..vendor.t4lobby import servers
 
 
 class T4Support(T5Support):
+    # What a report says about itself; a game of Tekken 4's kind (the PS2 games) names its own.
+    support_product = "Tekken 4 Online"
+    support_prefix = "T4"
+    support_catalog = "t4"
+
+    def _support_build_id(self):
+        """The build id shown to the developer with a sent report ("" = unknown)."""
+        return str(self._direct_local_identity().get("build_id") or "")
+
     def support_available(self):
         return bool(self.root)
 
     def support_state(self):
+        key = "@" + self.support_catalog + ".support."
         return dict(super().support_state(), check_available=False,
-                    report_label="@t4.support.save", report_hint="@t4.support.hint",
-                    confirm_text="@t4.support.confirm", send_notice="@t4.support.notice")
+                    report_label=key + "save", report_hint=key + "hint",
+                    confirm_text=key + "confirm", send_notice=key + "notice")
 
     def text_value(self, tid):
         if tid.startswith("support_"):
@@ -31,11 +41,14 @@ class T4Support(T5Support):
             return
         super().set_text_value(tid, value)
 
+    def _support_entry(self, address, listed=None):
+        return servers.ServerEntry.from_json(listed) if listed else servers.parse_address(address)
+
     def _support_server(self):
         override = os.environ.get("OPENRECOMP_REPORT_SERVER", "").strip()
         try:
             if override:
-                entry = servers.parse_address(override)
+                entry = self._support_entry(override)
             else:
                 # Exactly the T4 lobby's selected/default endpoint and certificate policy; never T5DR's.
                 fields = getattr(self, "_online_fields", {})
@@ -45,7 +58,7 @@ class T4Support(T5Support):
                 if not selected:
                     return None
                 listed = self._t4_listed_entries().get(selected)
-                entry = servers.ServerEntry.from_json(listed) if listed else servers.parse_address(selected)
+                entry = self._support_entry(selected, listed)
                 fingerprint = fields.get("online_fingerprint", cfg.get("fingerprint"))
                 if entry.tls != "pin" and fingerprint:
                     entry = servers.ServerEntry(entry.name, entry.host, entry.port, "pin", fingerprint)
@@ -85,11 +98,13 @@ class T4Support(T5Support):
             dest = Path(home) / "reports"
             # A send's zip lives only until its own connection has finished, including on failure.
             Path(home).mkdir(parents=True, exist_ok=True)
-            with tempfile.TemporaryDirectory(prefix="t4-report-", dir=home) as temporary:
+            with tempfile.TemporaryDirectory(prefix=self.support_prefix.lower() + "-report-", dir=home) as temporary:
                 path = t4_report.build(self.root, home, temporary if kind == "send" else dest,
                                        note=state.get("note", ""), private=self._support_private(),
                                        build_lines=list(self.build_lines), save_dir=getattr(self.core, "SAVE_DIR", None),
-                                       version=self._t4_release())
+                                       version=self._t4_release(), product=self.support_product,
+                                       prefix=self.support_prefix,
+                                       build_id=self._support_build_id() if self.support_catalog != "t4" else "")
                 if kind == "report":
                     state["report"] = path
                 else:
@@ -97,9 +112,8 @@ class T4Support(T5Support):
                     if server is None:
                         raise report_upload.ReportError(report_upload.UNSUPPORTED)
                     name, name_kind = self._support_identity()
-                    identity = self._direct_local_identity()
-                    meta = dict(game="Tekken 4 Online", version=self._t4_release(),
-                                build_id=str(identity.get("build_id") or ""),
+                    meta = dict(game=self.support_product, version=self._t4_release(),
+                                build_id=self._support_build_id(),
                                 os=platform.system() + " " + platform.release(), description=state.get("note", ""),
                                 contact=state.get("contact", ""), name=name, name_kind=name_kind,
                                 launcher=LAUNCHER_NAME, language=str(self.config.get("language") or ""))

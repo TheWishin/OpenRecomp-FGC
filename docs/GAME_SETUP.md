@@ -1,13 +1,15 @@
 # Installing and updating the games from the launcher
 
-OpenRecomp-FGC can download and update the two fighting games' own programs. It never downloads game data:
-you still bring your own Tekken 5 DR package + license and your own Tekken 4 disc image, and the game is built on
+OpenRecomp-FGC can download and update the fighting games' own programs. It never downloads game data:
+you still bring your own Tekken 5 DR package + license and your own Tekken 4, Tekken 5 or Tekken Tag Tournament disc image (USA), and the game is built on
 your PC as before.
 
 | Game | Comes from | What is downloaded |
 | --- | --- | --- |
 | Tekken 5 DR Online | github.com/TheWishin/T5DROnline, releases | `T5DR-Online-X.Y.Z.zip`, `SHA256SUMS`, `SHA256SUMS.sig` |
 | Tekken 4 | github.com/TheWishin/Tekken4Recomp, releases | `OpenRecomp-Tekken4-<tag>.zip`, `SHA256SUMS`, `SHA256SUMS.sig`; only the zip's `T4` folder is used |
+| Tekken 5 Rollback (PS2) | github.com/TheWishin/tekken5rollback, releases | `Tekken5-Rollback-v<version>-Windows-x64.zip`, `SHA256SUMS`, `SHA256SUMS.sig` |
+| Tekken Tag Rollback (PS2) | github.com/TheWishin/TekkenTagRollback, releases | `TekkenTag-Rollback-v<version>-Windows-x64.zip`, `SHA256SUMS`, `SHA256SUMS.sig` |
 
 ## Install
 
@@ -24,6 +26,25 @@ Tekken 4 ([RELEASE_KEYS.md](https://github.com/TheWishin/OpenRecomp-FGC/blob/mai
 files are unpacked into a staging folder beside the target and moved in at the end, so a failed or cancelled
 install leaves nothing behind. Afterwards the launcher attaches the new install and opens its Build section:
 choose your own package/license (T5DR) or disc image (T4) and build.
+
+### Tekken 5 Rollback and Tekken Tag Rollback
+
+The release's zip is the whole stand-alone game folder (its own launcher included), installed as
+`Tekken5Rollback` / `TekkenTagRollback`. Its signature is made with the Tekken 4 release key and covers the version and
+`SHA256SUMS`, which names the zip; the zip's `release.json` must name the same game and version. While a repository is not
+public or has no release, Install says that the game is not published yet and offers the folder you already have.
+
+Both launchers use one folder, so they share what lies in it: `launcher/settings.json`, `save/`, `logs/run.lock` and
+the build in `game/`. Only one of them plays or builds at a time; a lock left by a crash blocks nothing. An update
+keeps `save/`, `game/`, `logs/` and the settings, and asks for a new build when a part the build is made from changed.
+The settings' lists, the disc check, the player's environment and the lobby client are the release's own code
+(`launcher/ps2core.py`, `lobby/ps2lobby`), loaded per folder (`openrecomp/adapters/ps2_core.py`, `ps2_online.py`).
+
+Online matches use rollback. **Settings > Online netcode** (Rollback or Input delay, the key `netcode` of the shared
+settings) reaches the game as `PS2G_NET_ROLLBACK`; when one of the two players chose input delay, both games use input
+delay. What a match really uses is read from the game (`netcode` and `delay` of its status and result file): the match
+page shows it and `logs/net.log` keeps it for a problem report, without names or addresses. A release without the
+setting shows no such row and plays as before.
 
 ## The Build page
 
@@ -75,10 +96,11 @@ Close the game first (the update refuses while a program from that folder runs).
 
 **Quick access -> Test versions: On** also offers published pre-releases (testers; T5DR test builds, and the
 launcher's own test builds, see [UPDATES.md](UPDATES.md)). Drafts are never offered. Off (default) = published
-`vX.Y.Z` releases only, the same rule as T5DR's own updater, with two exceptions:
+`vX.Y.Z` releases only, the same rule as T5DR's own updater, with these exceptions:
 
 - Tekken 4 is in beta and has only pre-releases: its published pre-releases are offered to everyone
   (`SOURCES["t4"].beta`; a launcher update turns that off once T4 has a stable release).
+- Tekken 5 Rollback and Tekken Tag Rollback the same way, while they have only pre-releases.
 - An install that is itself a test version (installed from a pre-release, or its version has a test suffix)
   keeps getting newer test versions, so a tester is not stuck until the next stable release.
 

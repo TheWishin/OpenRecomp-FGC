@@ -156,7 +156,7 @@ class GenericManifestTests(unittest.TestCase):
             source.write_text(json.dumps(public_manifest()), encoding="utf-8")
             installed = mf.install(source)
             self.assertEqual(installed, mf.load_file(Path(folder) / "games" / "example.json"))
-            for game_id in ("t4", "T4", "t5dr", "T5DR"):
+            for game_id in ("t4", "T4", "t5dr", "T5DR", "t5ps2", "tag1"):
                 source.write_text(json.dumps(public_manifest(id=game_id)), encoding="utf-8")
                 with self.assertRaises(mf.ManifestError):
                     mf.install(source)
@@ -221,7 +221,7 @@ class GenericManifestTests(unittest.TestCase):
             legacy.pop("schema_version")
             (games / "evil.json").write_text(json.dumps(legacy), encoding="utf-8")
             loaded, problems = mf.load_all()
-            self.assertEqual([m["id"] for m in loaded], ["t4", "t5dr", "tag2"])
+            self.assertEqual([m["id"] for m in loaded], ["t4", "t5dr", "t5ps2", "tag1", "tag2"])
             self.assertEqual(len(problems), 1)
 
 

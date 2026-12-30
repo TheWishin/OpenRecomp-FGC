@@ -1,6 +1,6 @@
 import QtQuick
 
-// All images come from the adapter at runtime. The fallback is original geometry.
+// The PS2 games use original landscapes. Other pictures come from the adapter at runtime.
 Item {
     id: backdrop
     objectName: "livingBackground"
@@ -59,7 +59,7 @@ Item {
         x: parent.width * .37 + backdrop.drift * 12
         y: -parent.height * .035 - backdrop.drift * 6
         width: parent.width * .69; height: parent.height * 1.10
-        source: backdrop.scene.source || ""
+        source: backdrop.scene.source || Theme.gameArtwork
         asynchronous: true; cache: true
         sourceSize.width: 1100; sourceSize.height: 900
         fillMode: Image.PreserveAspectCrop; verticalAlignment: Image.AlignTop

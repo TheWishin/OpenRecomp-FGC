@@ -1,7 +1,22 @@
 # Changelog
 
 Player-facing changes of OpenRecomp-FGC. The games have their own notes (TheWishin/T5DROnline,
-TheWishin/Tekken4Recomp).
+TheWishin/Tekken4Recomp, TheWishin/tekken5rollback, TheWishin/TekkenTagRollback).
+
+## v0.1.12
+
+- **Two new games on the shelf: Tekken 5 Rollback and Tekken Tag Rollback** (the PlayStation 2 versions). Choose one, press **Install**, pick the ISO of your own US disc and press **Build**. You need no other tools.
+- Play them offline, or online against players of this launcher and of the games' own launchers. It is the same lobby and the same account as in Tekken 5 DR Online: quick match, rooms, challenges, chat and rematch. The fight starts by itself.
+- **Both games play online with rollback.** Your own buttons answer quickly, also on a longer line. If you like input delay better, choose it at **Settings > Online netcode**; when one of the two players chose input delay, both play with it. The match page shows which netcode and how much delay the match uses.
+- In Tekken Tag Rollback you choose a team of two fighters.
+- Resolution, renderer, sound, online netcode, input delay and pad bindings for two players are in the launcher. A game's own launcher uses the same settings, so you set them once.
+- A wrong disc is named, and the launcher says which one you need.
+- If a game is not published yet, or GitHub does not answer, the launcher says so in one sentence.
+- Fixed for all games: if you pressed a quick or ranked match right after you cancelled a search, nothing happened. Now the launcher says "One moment" and starts the search as soon as the lobby is ready.
+- Fixed: the launcher could close by itself when you changed pages faster than they loaded, most likely on a busy PC.
+- The Setup is now a normal self-extracting zip, so virus scanners can look inside, and its progress bar moves while it installs.
+- In a small window no word is broken in the middle any more, all four games stand whole on the start page, and the match page shows both players' names.
+- Both games are early test versions. Tekken 4 and Tekken 5 DR Online work as before.
 
 ## v0.1.11
 

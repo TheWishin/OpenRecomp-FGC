@@ -79,6 +79,7 @@ OMITTED_BRANDING = {
     "openrecomp/ui/assets/icon.ico", "openrecomp/ui/assets/icon.svg",
     "openrecomp/ui/assets/logo-mark-light.svg", "openrecomp/ui/assets/logo-mark.svg",
     "openrecomp/ui/assets/logo-wordmark-light.svg", "openrecomp/ui/assets/logo-wordmark.svg",
+    "openrecomp/ui/assets/ps2-summit.svg", "openrecomp/ui/assets/ps2-crossing.svg",
 }
 # Tekken 4 Online's rank badges (our own SVGs) are pictures too: this bundle shows the rank names as text.
 OMITTED_BRANDING |= {"openrecomp/ui/assets/ranks/t4_rank_%02d.svg" % tier for tier in range(47)}

@@ -530,6 +530,41 @@ class T4OnlineTests(unittest.TestCase):
         self.assertEqual(self.a.online_state()["message"], "@online.peer_declined")
         self.assertEqual([c for c in client.calls if c == "connect"], [])
 
+    def test_a_search_pressed_during_another_request_is_kept(self):
+        # Search again right after a cancel: the leave is still on its way. The press was lost without a word.
+        client = self.login()
+        searches = lambda: [call for call in client.calls if isinstance(call, tuple) and call[0] == "quick"]
+        before = len(searches())
+        self.a._online_busy = True                      # a request whose answer has not come
+        self.a.online_action("search_casual")
+        self.assertEqual(self.a.online_state()["message"], "@online.search_soon")
+        self.a.online_poll()
+        self.a.online_action("search_casual")           # pressed twice: still one search
+        self.assertEqual((self.a.online_state()["phase"], len(searches())), ("logged_in", before))
+        self.a._online_results.put((self.a._online_generation, "guard", "", None))
+        self.a.online_poll()
+        self.assertEqual(self.a.online_state()["phase"], "searching")
+        self.a.online_poll()
+        self.assertEqual(len(searches()), before + 1)
+        self.a.online_action("cancel")
+        for _ in range(3):
+            self.a.online_poll()
+        self.assertEqual((self.a.online_state()["phase"], len(searches())), ("logged_in", before + 1))
+
+    def test_a_kept_search_is_dropped_when_it_waited_too_long_or_the_player_logged_out(self):
+        client = self.login()
+        self.a._online_busy = True
+        self.a.online_action("search_casual")
+        self.a._online_kept_search = (*self.a._online_kept_search[:3], 0)
+        self.a.online_poll()
+        self.assertEqual(self.a.online_state()["message"], "@online.logged_in")
+        self.a.online_action("search_casual")
+        self.a.online_action("logout")
+        for _ in range(2):
+            self.a.online_poll()
+        self.assertEqual(self.a.online_state()["phase"], "offline")
+        self.assertFalse([call for call in client.calls if isinstance(call, tuple) and call[0] == "quick"])
+
     def test_unanswered_unqueue_after_cancel_still_detaches(self):
         # Asked three times and never answered: the connection is closed (a launcher saying "in the lobby" must not
         # stay queued on the server).

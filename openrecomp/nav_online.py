@@ -1,5 +1,5 @@
 """Login and search screens through the optional common adapter interface."""
-from . import i18n, nav_feedback, ui_sound
+from . import game_kinds, i18n, nav_feedback, ps2_games, ui_sound
 from .nav_keyboard import ONLINE_PASSWORDS
 
 
@@ -229,6 +229,8 @@ class Online:
             return ""
         if other.get("choice") == "other":
             return "@other_launcher.kept_note"
+        if other["kind"] == "native" and other.get("game") in ps2_games.GAMES:
+            return i18n.message("other_launcher.native_game", name=i18n.literal(ps2_games.profile(other["game"])["name"]))
         return (self.OTHER_TEXTS.get((other["kind"], other.get("game"))) or self.OTHER_TEXTS.get(other["kind"])
                 or "@other_launcher.window")
 
@@ -270,7 +272,9 @@ class Online:
 
             conn = connection(match)
             rows.append(dict(k="@online.ping", v=conn["text"]))
-            if conn["path"]:
+            if match.get("net_row"):     # what the running game says it plays with (PS2 games). The smallest window has
+                rows.append(match["net_row"])       # room for one of the two; the title beside it names the path too
+            elif conn["path"]:
                 rows.append(dict(k="@online_ui.path", v=conn["path"]))
             # Who plays which side (T4: P1 = the host), with name, rank and rank badge.
             from .nav_common import uri
@@ -362,11 +366,20 @@ class Online:
                 locked = bool(state.get("character_locked"))
                 chosen = g.a.chosen_fighter()
                 name = next((i18n.literal(f["name"]) for f in fighters if f["key"] == chosen), "@random" if chosen == "random" else i18n.literal(chosen))
+                hint = "@fighter.lead"
+                if game_kinds.ps2(g.m):
+                    hint = "@ps2.lead_fighter" if g.id == "tag1" else "@fighter.choose"
+                    if g.id == "tag1":
+                        picks = ["@random" if key == "random" else i18n.literal(g.a.fighter_label(key))
+                                 for key in chosen.split("+")]
+                        name = (i18n.message("controls.slot.join", a=picks[0], b=picks[1])
+                                if len(picks) == 2 and picks[0] != picks[1] else picks[0])
+                if locked:
+                    hint = "@online.character_locked"
                 fighter = dict(kind="action", id="online_fighter", label="@your_fighter",
                                value=name, disabled=locked,
-                               verb="" if locked else "@change", hint="@online.character_locked" if locked else "@fighter.lead",
-                               detail=dict(kicker="@section.online", title="@your_fighter",
-                                           lead="@online.character_locked" if locked else "@fighter.lead", rows=[]),
+                               verb="" if locked else "@change", hint=hint,
+                               detail=dict(kicker="@section.online", title="@your_fighter", lead=hint, rows=[]),
                                run=None if locked else self._open_fighters)
                 out.append(fighter)
             out.append(action("search_casual", "@online.casual", "@online.search_hint"))
@@ -425,7 +438,7 @@ class Online:
                 control = self._cycler_item(g, delay)
                 control["id"] = "online_input_delay"
                 out.append(control)
-            elif capabilities.get("lobby"):
+            elif capabilities.get("lobby") and not game_kinds.ps2(g.m):
                 out.append(dict(kind="action", id="online_input_delay", label="@input_delay", value="@official_ui.unavailable",
                     disabled=True, hint="@official_ui.unavailable", detail=dict(title="@input_delay", lead="@official_ui.unavailable", rows=[])))
         out = self._online_layout_items(g, state, out)

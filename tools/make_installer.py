@@ -2,10 +2,11 @@
 
 The setup is our own small Windows program (tools/installer/setup.cpp), compiled here with the MSVC tools of
 Visual Studio 2022 Build Tools: no installer framework, no packer, nothing downloaded. It carries the bundle's
-OpenRecomp-FGC/ folder (and its T4/ source, when the bundle has one) as an RCDATA resource in our own simple
-format: every file compressed with the Windows Compression API (LZMS or XPRESS Huffman, whichever is smaller)
-and checked against its SHA-256 before Setup places anything. The same program without that resource is the
-uninstaller Setup writes into the install folder.
+OpenRecomp-FGC/ folder (and its T4/ source, when the bundle has one) as an ordinary zip archive behind the
+program: "python -m zipfile -l <setup>", 7-Zip and every virus scanner can list and open it file by file. The
+archive's first file, OpenRecomp-Setup.txt, names the SHA-256 of every other file, and the program itself holds
+the SHA-256 of that list; Setup checks all of it before it places anything. The same program without the archive
+is the uninstaller Setup writes into the install folder.
 
     python tools\\make_installer.py --bundle dist\\openrecomp-fgc-test-....zip [--out dist] [--version 0.1.0]
         [--game t5dr=<folder> --game t4=<folder> --name <Setup file name>]
@@ -25,20 +26,20 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
 import zipfile
+import zlib
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "tools" / "installer"
-MAGIC = b"ORSETUP1"
+LIST_NAME = "OpenRecomp-Setup.txt"       # setup.cpp LIST_NAME
 UNINSTALL_EXE = "Uninstall OpenRecomp.exe"
 LAUNCHER = "OpenRecomp-FGC"
 GAMES = ("T4",)
-STORED, XPRESS_HUFF, LZMS = 0, 4, 5
-MAX_FILES = 100_000
+MAX_FILES = 60_000                       # a zip without the zip64 extension
+MAX_BYTES = 4_000_000_000
 # Never in a setup, whatever the bundle says (its own scan is the real gate).
 REFUSED_SUFFIXES = (".iso", ".pkg", ".rap", ".elf", ".self", ".sprx", ".bin", ".img", ".rif", ".edat", ".sdat",
                     ".mcd", ".ps2", ".bios", ".key", ".pem")
@@ -53,69 +54,6 @@ BUNDLE_ZIPS = {"t5dr": re.compile(r"T5DR-Online-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?
 
 class InstallerError(Exception):
     pass
-
-
-# ------------------------------------------------------------------------------------------------ compression
-def _cabinet():
-    if os.name != "nt":
-        raise InstallerError("The setup is built on Windows (it uses the Windows Compression API).")
-    lib = ctypes.WinDLL("cabinet")
-    handle = ctypes.c_void_p
-    lib.CreateCompressor.argtypes = [ctypes.c_uint32, ctypes.c_void_p, ctypes.POINTER(handle)]
-    lib.Compress.argtypes = [handle, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t,
-                             ctypes.POINTER(ctypes.c_size_t)]
-    lib.CloseCompressor.argtypes = [handle]
-    lib.CreateDecompressor.argtypes = [ctypes.c_uint32, ctypes.c_void_p, ctypes.POINTER(handle)]
-    lib.Decompress.argtypes = [handle, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t,
-                               ctypes.POINTER(ctypes.c_size_t)]
-    lib.CloseDecompressor.argtypes = [handle]
-    return lib
-
-
-def compress(data, method):
-    lib = _cabinet()
-    h = ctypes.c_void_p()
-    if not lib.CreateCompressor(method, None, ctypes.byref(h)):
-        raise InstallerError(f"CreateCompressor({method}) failed")
-    try:
-        room = len(data) + len(data) // 8 + 65536
-        out = ctypes.create_string_buffer(room)
-        got = ctypes.c_size_t()
-        src = ctypes.create_string_buffer(data, len(data)) if data else None
-        if not lib.Compress(h, src, len(data), out, room, ctypes.byref(got)):
-            raise InstallerError("Compress failed")
-        return out.raw[:got.value]
-    finally:
-        lib.CloseCompressor(h)
-
-
-def decompress(data, size, method):
-    if method == STORED:
-        return data
-    lib = _cabinet()
-    h = ctypes.c_void_p()
-    if not lib.CreateDecompressor(method, None, ctypes.byref(h)):
-        raise InstallerError("CreateDecompressor failed")
-    try:
-        out = ctypes.create_string_buffer(max(1, size))
-        got = ctypes.c_size_t()
-        src = ctypes.create_string_buffer(data, len(data))
-        if not lib.Decompress(h, src, len(data), out, size, ctypes.byref(got)) or got.value != size:
-            raise InstallerError("Decompress failed")
-        return out.raw[:size]
-    finally:
-        lib.CloseDecompressor(h)
-
-
-def pack(data):
-    """(method, stored bytes): the smallest of LZMS, XPRESS Huffman and stored."""
-    best = (STORED, data)
-    if len(data) >= 64:
-        for method in (XPRESS_HUFF, LZMS) if len(data) >= 4096 else (XPRESS_HUFF,):
-            packed = compress(data, method)
-            if len(packed) < len(best[1]) * 0.98:
-                best = (method, packed)
-    return best
 
 
 # ------------------------------------------------------------------------------------------------ payload
@@ -170,50 +108,79 @@ def game_files(games):
     return files
 
 
-def build_payload(files, version, name="OpenRecomp-FGC", progress=None):
-    header = f"name={name}\nversion={version}\nfiles={len(files)}\n".encode("utf-8")
-    out = io.BytesIO()
-    out.write(MAGIC)
-    out.write(struct.pack("<I", len(header)))
-    out.write(header)
+def file_list(files, version, name="OpenRecomp-FGC"):
+    """The text of OpenRecomp-Setup.txt: what Setup unpacks, in the archive's order, with every SHA-256."""
+    lines = [f"# {name} Setup {version}: the files in this archive and their SHA-256.",
+             f"name={name}", f"version={version}", f"files={len(files)}"]
+    for path, data in files:
+        if "\n" in path or "\r" in path:
+            raise InstallerError(f"Unexpected path: {path!r}")
+        lines.append(f"{hashlib.sha256(data).hexdigest()}  {path}")
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+def append_archive(setup, files, listing, progress=None):
+    """Write the zip archive behind the program; every offset counts from the start of the whole file."""
     unpacked = 0
-    for index, (path, data) in enumerate(files):
-        # a bundled release zip is already compressed: stored as it is (LZMS over 100 MB would only cost time)
-        method, stored = (STORED, data) if path.startswith(BUNDLE_DIR + "/") else pack(data)
-        raw = path.encode("utf-8")
-        out.write(struct.pack("<I", len(raw)) + raw)
-        out.write(struct.pack("<QQI", len(data), len(stored), method))
-        out.write(hashlib.sha256(data).digest())
-        out.write(stored)
-        unpacked += len(data)
-        if progress and index % 200 == 0:
-            progress(index, len(files))
-    return out.getvalue(), unpacked
+    with open(setup, "r+b") as out:
+        out.seek(0, os.SEEK_END)
+        with zipfile.ZipFile(out, "w", allowZip64=False) as archive:
+            for index, (path, data) in enumerate([(LIST_NAME, listing)] + files):
+                # deflate only where it helps: not for a bundled release zip, pictures or empty files
+                packed = (len(zlib.compress(data, 6)) < len(data) * 0.98
+                          if data and not path.startswith(BUNDLE_DIR + "/") else False)
+                entry = zipfile.ZipInfo(path, (2020, 1, 1, 0, 0, 0))      # the same files: the same archive
+                entry.create_system = 0
+                entry.external_attr = 0x20
+                archive.writestr(entry, data, zipfile.ZIP_DEFLATED if packed else zipfile.ZIP_STORED, 9)
+                if index:
+                    unpacked += len(data)
+                if progress and index % 200 == 0:
+                    progress(index, len(files))
+        out.seek(0, os.SEEK_END)
+        if out.tell() >= MAX_BYTES:
+            raise InstallerError("The setup is too large for a zip archive without zip64.")
+    fix_checksum(setup)
+    return unpacked
 
 
-def parse_payload(blob):
-    """The payload's files as [(path, bytes)] after the same checks Setup makes (for tests and --check)."""
-    if blob[:8] != MAGIC:
-        raise InstallerError("not a setup payload")
-    (length,) = struct.unpack_from("<I", blob, 8)
-    header = dict(line.split("=", 1) for line in blob[12:12 + length].decode("utf-8").splitlines() if "=" in line)
-    pos = 12 + length
-    files = []
-    for _ in range(int(header["files"])):
-        (n,) = struct.unpack_from("<I", blob, pos)
-        path = blob[pos + 4:pos + 4 + n].decode("utf-8")
-        pos += 4 + n
-        size, stored, method = struct.unpack_from("<QQI", blob, pos)
-        pos += 20
-        digest = blob[pos:pos + 32]
-        pos += 32
-        data = decompress(blob[pos:pos + stored], size, method)
-        pos += stored
-        if hashlib.sha256(data).digest() != digest:
-            raise InstallerError(f"{path}: checksum mismatch")
-        files.append((path, data))
-    if pos != len(blob):
-        raise InstallerError("trailing bytes in the payload")
+def fix_checksum(program):
+    """The checksum in the program's header counts the whole file: set it again after the archive was added."""
+    old, new = ctypes.c_uint32(), ctypes.c_uint32()
+    if ctypes.WinDLL("imagehlp").MapFileAndCheckSumW(str(program), ctypes.byref(old), ctypes.byref(new)):
+        raise InstallerError("Could not compute the program's checksum.")
+    with open(program, "r+b") as out:
+        out.seek(0x3C)
+        header = int.from_bytes(out.read(4), "little")
+        out.seek(header + 24 + 64)
+        out.write(new.value.to_bytes(4, "little"))
+
+
+def parse_setup(setup):
+    """(header, [(path, bytes)]) of a Setup program (or of the bytes of one) after the checks Setup itself makes."""
+    source = io.BytesIO(setup) if isinstance(setup, (bytes, bytearray)) else setup
+    try:
+        with zipfile.ZipFile(source) as archive:
+            entries = archive.infolist()
+            if not entries or entries[0].filename != LIST_NAME:
+                raise InstallerError("not a setup: its archive does not begin with " + LIST_NAME)
+            listing = archive.read(entries[0])
+            files = [(entry.filename, archive.read(entry)) for entry in entries[1:]]
+            start = entries[0].header_offset
+    except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError) as error:
+        raise InstallerError(f"damaged setup: {error}") from None
+    header, sums = {}, []
+    for line in listing.decode("utf-8").splitlines():
+        if re.match(r"[0-9a-f]{64}  ", line):
+            sums.append((line[66:], line[:64]))
+        elif "=" in line and not line.startswith("#"):
+            header.update([line.split("=", 1)])
+    if sums != [(path, hashlib.sha256(data).hexdigest()) for path, data in files] or header.get("files") != str(len(files)):
+        raise InstallerError("the setup's files are not the ones in its list (checksum mismatch)")
+    if start:                   # an archive alone (tests) has no program in front
+        program = bytes(setup[:start]) if isinstance(setup, (bytes, bytearray)) else Path(setup).open("rb").read(start)
+        if hashlib.sha256(listing).hexdigest().encode("ascii") not in program:
+            raise InstallerError("the program does not belong to its file list (checksum mismatch)")
     return header, files
 
 
@@ -235,7 +202,7 @@ def vcvars():
 RC = """#include <winver.h>
 1 ICON "{icon}"
 1 24 "{manifest}"
-{payload}
+{setup}
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION {v1},{v2},{v3},0
  PRODUCTVERSION {v1},{v2},{v3},0
@@ -267,16 +234,19 @@ END
 """
 
 
-def compile_program(work, out, version, *, payload=None, description, filename, icon):
-    """setup.cpp -> out (.exe). With payload (a file path): the Setup, else the uninstaller."""
+def compile_program(work, out, version, *, listing=None, description, filename, icon):
+    """setup.cpp -> out (.exe). With listing (file_list): the Setup (append_archive follows), else the uninstaller."""
     work = Path(work)
     nums = (re.findall(r"\d+", version.split("-")[0]) + ["0", "0", "0"])[:3]
     manifest = work / "setup.manifest"
     manifest.write_bytes((SRC / "setup.manifest").read_bytes().replace(b"\r\n", b"\n"))
     rc = work / (out.stem.replace(" ", "_") + ".rc")
     slash = lambda p: str(p).replace("\\", "/")  # noqa: E731
+    mark = work / "setup.mark"
+    if listing is not None:
+        mark.write_bytes(hashlib.sha256(listing).hexdigest().encode("ascii") + b"\n")
     rc.write_text(RC.format(icon=slash(icon), manifest=slash(manifest),
-                            payload=f'PAYLOAD RCDATA "{slash(payload)}"' if payload else "",
+                            setup=f'SETUP RCDATA "{slash(mark)}"' if listing is not None else "",
                             v1=nums[0], v2=nums[1], v3=nums[2], version=version, description=description,
                             internal=out.stem, filename=filename), encoding="utf-8")
     res = rc.with_suffix(".res")
@@ -319,15 +289,15 @@ def make(bundle, out_dir, version=None, log=print, games=None, name=None):
         files.append((UNINSTALL_EXE, uninstaller.read_bytes()))
         files.sort(key=lambda item: item[0].casefold())
         log(f"packing {len(files)} files...")
-        blob, unpacked = build_payload(files, version, progress=lambda i, n: log(f"  {i}/{n}"))
-        payload = work / "payload.bin"
-        payload.write_bytes(blob)
-        warnings += compile_program(work, setup, version, payload=payload, description="OpenRecomp-FGC Setup",
+        listing = file_list(files, version)
+        warnings += compile_program(work, setup, version, listing=listing, description="OpenRecomp-FGC Setup",
                                     filename=setup.name, icon=icon)
+        program = setup.stat().st_size
+        unpacked = append_archive(setup, files, listing, progress=lambda i, n: log(f"  {i}/{n}"))
     digest = hashlib.sha256(setup.read_bytes()).hexdigest()
     (out_dir / (setup.name + ".sha256")).write_text(f"{digest} *{setup.name}\n", encoding="ascii")
     facts = dict(setup=str(setup), version=version, files=len(files), unpacked_bytes=unpacked,
-                 payload_bytes=len(blob), setup_bytes=setup.stat().st_size, sha256=digest,
+                 payload_bytes=setup.stat().st_size - program, setup_bytes=setup.stat().st_size, sha256=digest,
                  t4=any(path.startswith("T4/") for path, _ in files), warnings=warnings,
                  games=sorted({path.split("/")[1] for path, _ in files if path.startswith(BUNDLE_DIR + "/")}))
     for key, value in facts.items():

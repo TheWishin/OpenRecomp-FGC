@@ -16,10 +16,12 @@ import json
 import os
 import re
 
+from . import ps2_games
+
 SCHEMA = 2
 SECTIONS = ("play", "online", "build", "replays", "settings")
 CODE_ADAPTERS = ("tag2",)                    # built-in adapters a bundled manifest may hand the game to
-RESERVED_IDS = ("t4", "t5dr")
+RESERVED_IDS = ("t4", "t5dr") + ps2_games.GAMES
 LANGS = ("en", "de", "es", "fr", "ja", "ko", "pt-BR")
 _ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}\Z")
 _ENV = re.compile(r"[A-Z_][A-Z0-9_]{0,63}\Z")

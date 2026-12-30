@@ -13,6 +13,7 @@ import threading
 import time
 import uuid
 
+from .online_family import t4_family
 from .base import NO_WINDOW, add_path
 from .t5_coexist import readonly_imports
 from . import other_launchers, t5_challenges, t5_features, t5_netext
@@ -63,6 +64,9 @@ def entry_tls(entry):
     fingerprint, else what "tls" says, else "off" -- never "ca" for an entry that names no TLS."""
     fingerprint = str(entry.get("fingerprint") or "").replace(":", "").replace(" ", "").strip()
     return str(entry.get("tls") or ("pin" if fingerprint else "off"))
+
+SEARCH_KEEP_SECONDS = 20.0         # a search pressed during another lobby request waits this long for it
+
 
 class Online:
     online_package = "t5lobby"
@@ -447,7 +451,7 @@ class Online:
                             match_flow=self.online_match_flow)
         if self._online_can_register():
             capabilities["registration"] = True
-        if self.online_lobby and self.online_game != "t4":
+        if self.online_lobby and not t4_family(self):
             capabilities.update(private_rooms=self._online_social_cap("private_rooms"),
                                 friends=self._online_social_cap("friends"))
         message = self._online_message
@@ -515,7 +519,7 @@ class Online:
         return dict(elapsed=elapsed, reason=reason, queues=dict(getattr(self, "_online_queue_sizes", {})))
 
     def _online_social_cap(self, capability):
-        if not self.online_lobby or self.online_game == "t4" or self._online_client is None:
+        if not self.online_lobby or t4_family(self) or self._online_client is None:
             return False
         if capability == "friends" and not self._online_account:
             return False
@@ -807,6 +811,7 @@ class Online:
             self._online_message = "@online.cancelled"
             return
         if self._online_busy:
+            self._online_keep_search(action)
             return
         if self._online_client is None and t5_features.offline_action(self, action):
             return
@@ -842,6 +847,32 @@ class Online:
         elif self.online_lobby and self._online_phase == "logged_in":
             if not t5_features.action(self, action, client):
                 self._online_lobby_action(action, client)
+
+    def _online_keep_search(self, action):
+        """A search pressed while another lobby request is still on its way (the leave after a cancelled search, a
+        profile, a slow server): kept, and pressed again by online_poll when that request is done. Before, the press
+        was lost without a word."""
+        if (action in ("search_casual", "search_ranked") and self._online_phase == "logged_in"
+                and self._online_client is not None):
+            self._online_kept_search = (self._online_generation, self._online_client, action,
+                                        time.monotonic() + SEARCH_KEEP_SECONDS)
+            self._online_message = "@online.search_soon"
+
+    def _online_search_kept(self):
+        kept = getattr(self, "_online_kept_search", None)
+        if kept is None:
+            return False
+        generation, client, action, until = kept
+        wanted = (generation == self._online_generation and client is self._online_client
+                  and self._online_phase == "logged_in")
+        if wanted and self._online_busy and time.monotonic() < until:
+            return False
+        self._online_kept_search = None
+        if wanted and not self._online_busy:
+            self.online_action(action)
+        elif self._online_message == "@online.search_soon" and self._online_phase == "logged_in":
+            self._online_message = "@online.logged_in"
+        return True
 
     def _online_search_submit(self, mode):
         client, generation, char = self._online_client, self._online_generation, self.chosen_fighter()
@@ -1682,6 +1713,7 @@ class Online:
         changed = changed or event_changed
         if terminal:
             return True
+        changed = self._online_search_kept() or changed
         if (self._online_phase == "searching" and not self._online_busy
                 and time.monotonic() >= self._online_guard_at):
             self._online_guard_at = time.monotonic() + 1

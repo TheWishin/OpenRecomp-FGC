@@ -2,7 +2,8 @@
 import os
 from datetime import datetime
 
-from . import i18n, nav_playtime
+from . import game_kinds, i18n, nav_playtime
+from .nav_build import FINISHED
 from .nav_shelf import source_busy_text
 
 
@@ -27,11 +28,11 @@ class Sections:
             start = dict(kind="action", id="start", label="@game_running", verb="@stop", run=lambda: self._ask("stop_game"),
                          hint=i18n.message("game_is_running", name=i18n.literal(g.short)), detail=detail)
         elif ready:
-            if g.m.get("adapter") == "t4":
-                detail["lead"] = "@t4.play_hint"
+            if game_kinds.recomp(g.m):
+                detail["lead"] = game_kinds.text(g.m, "play_hint")
             detail["primary"] = "@play"
             start = dict(kind="action", id="start", label="@start_game", verb="@start", run=lambda: self.start_game(g),
-                         hint="@t4.play_hint" if g.m.get("adapter") == "t4" else "@start_hint", detail=detail)
+                         hint=detail["lead"] if game_kinds.recomp(g.m) else "@start_hint", detail=detail)
         else:
             can_build = "build" in self.sections(g)
             detail["primary"] = "@go_build" if can_build else ""
@@ -85,10 +86,11 @@ class Sections:
         return setup + rows
 
     def _items_online_rows(self, g):
-        if g.m.get("adapter") == "t4" and not g.a.found():
+        if game_kinds.recomp(g.m) and not g.a.found():
+            hint = game_kinds.text(g.m, "onboarding_hint")
             return [dict(kind="action", id="folder", label="@onboarding.choose_folder", verb="@go_build",
-                         run=lambda: self._go(g, "build"), hint="@t4.onboarding_hint",
-                         detail=dict(kicker="@section.online", title="@onboarding.choose_folder", lead="@t4.onboarding_hint", rows=[]))]
+                         run=lambda: self._go(g, "build"), hint=hint,
+                         detail=dict(kicker="@section.online", title="@onboarding.choose_folder", lead=hint, rows=[]))]
         if g.m.get("adapter") == "t5dr" and not g.a.found():
             return [dict(kind="action", id="folder", label="@onboarding.choose_folder", verb="@go_build",
                          run=lambda: self._go(g, "build"), hint="@onboarding.hint",
@@ -252,13 +254,7 @@ class Sections:
                             run=None if blocked else lambda src=src: self._open_source_picker(src)))
             if s.get("kind") == "file_or_folder" and s.get("exts"):
                 # The folder is the usual answer (Explorer opens its folder dialog); a downloaded release zip is this row.
-                zip_detail = dict(kicker="@your_files", title="@picker.have_zip", lead="@picker.have_zip_hint", rows=[])
-                out.append(dict(kind="action", id=s["id"] + ":zip", label="@picker.have_zip", value="", disabled=blocked,
-                                verb="" if blocked else "@choose", hint="@picker.have_zip_hint", detail=zip_detail, card=card,
-                                secondary=True,
-                                run=None if blocked else lambda src=src: self._open_picker(
-                                    "source:" + src["id"], "@picker.choose_zip", src["exts"], src["dirs"], "file",
-                                    "@picker.zip_filter")))
+                out.append(dict(self._zip_row(g, src, blocked), card=card, secondary=True))
         out.extend(self._install_switch_items(g, state, source_state))
         # Build tools: never a list. Checked by themselves; missing ones are installed when Build is pressed; only a
         # failed install offers Try again / Help here.
@@ -275,13 +271,13 @@ class Sections:
         if state["running"]:
             def cancel():
                 self._ask("cancel_build")
-            t4 = g.m.get("adapter") == "t4"
+            disc = game_kinds.recomp(g.m)
             rows = list(state["steps"])
-            if t4 and state["line"]:
+            if disc and state["line"]:
                 rows.append(dict(k="@t4.build_output", v=i18n.literal(state["line"][-160:])))
             out.append(dict(kind="action", id="build", label="@build_running", verb="@cancel", run=cancel, card="main", primary=True,
-                            hint="@t4.build_wait" if t4 else (state["line"][:90] or "@build_running_hint"),
-                            detail=dict(kicker=i18n.message("step", name=state["title"]), title="@build_running", lead="@t4.build_wait" if t4 else (state["line"][:160] or "@build_running_hint"), rows=rows, progress=state["fraction"])))
+                            hint="@t4.build_wait" if disc else (state["line"][:90] or "@build_running_hint"),
+                            detail=dict(kicker=i18n.message("step", name=state["title"]), title="@build_running", lead="@t4.build_wait" if disc else (state["line"][:160] or "@build_running_hint"), rows=rows, progress=state["fraction"])))
             return out + more
 
         def build():
@@ -296,10 +292,10 @@ class Sections:
         if note and not problem and not state["result"]:
             lead = note
         first_play = (g.a.ready() and (
-            g.m.get("adapter") == "t4" and (not state["result"] or state["result"] in ("@build_finished", "@t4.build_finished"))
+            game_kinds.recomp(g.m) and (not state["result"] or state["result"] in FINISHED)
             or state["result"] == "@build_finished"))
         if first_play:
-            lead = "@t4.build_next" if g.m.get("adapter") == "t4" else "@build.next_play"
+            lead = game_kinds.text(g.m, "build_next") if game_kinds.recomp(g.m) else "@build.next_play"
         retry = bool(state.get("failed")) and not problem
         anyway = problem == "@t5.build_locked_t5dr" and hasattr(g.a, "build_anyway") and not first_play
         out.append(dict(kind="action", id="build", label="@start_game" if first_play else ("@build.retry" if retry else "@build_game"),
@@ -325,10 +321,21 @@ class Sections:
                             detail=dict(kicker="@takes_longer", title="@rebuild_all", lead="@rebuild_lead", rows=[])))
         return out
 
+    def _zip_row(self, g, src, blocked):
+        update = game_kinds.ps2(g.m) and g.a.found()
+        label = "@ps2.update_zip" if update else "@picker.have_zip"
+        hint = "@ps2.update_hint" if update else "@picker.have_zip_hint"
+        return dict(kind="action", id=src["id"] + ":zip", label=label, value="", disabled=blocked,
+                    verb="" if blocked else "@choose", hint=hint,
+                    detail=dict(kicker="@your_files", title=label, lead=hint, rows=[]),
+                    run=None if blocked else lambda: self._open_picker(
+                        "source:" + src["id"], "@picker.choose_zip", src["exts"], src["dirs"], "file",
+                        "@picker.zip_filter"))
+
     def _install_switch_items(self, g, state, source_state):
         """0.1.3: the installs of this game the launcher knows, and which one is in use: picking another one makes it
         the folder for Play, Build and Online (the same as choosing its folder by hand). Only with two or more."""
-        if not g.a.found() or g.m.get("adapter") not in ("t4", "t5dr"):
+        if not g.a.found() or g.m.get("adapter") not in ("t4", "t5dr", "ps2"):
             return []
         installs = g.a.known_installs()
         if len(installs) < 2:

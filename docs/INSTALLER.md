@@ -65,11 +65,16 @@ python tools\make_installer.py --bundle dist\openrecomp-fgc-test-<time>.zip [--v
 The input is the bundle zip from `tools\make_test_bundle.ps1` (its scans stay the content gate). The tool
 compiles `tools\installer\setup.cpp` twice with the Visual Studio 2022 Build Tools (cl, rc, link; `/O2 /MT
 /GS /guard:cf`, `/DYNAMICBASE /NXCOMPAT /GUARD:CF`): once as the uninstaller, once as Setup with the payload.
-The payload is our own format: every file compressed with the Windows Compression API (LZMS or XPRESS
-Huffman, whichever is smaller, else stored) with its SHA-256; Setup unpacks and checks every file into a
-staging folder beside the install before it moves anything in. No installer framework, no packer, nothing is
-downloaded; version information and an `asInvoker` manifest are in the program. It prints the sizes and the
-SHA-256 and writes `<setup>.sha256`. The program is not signed: check it on VirusTotal before handing it out.
+The files are an ordinary zip archive behind the program (deflate or stored, no zip64): `python -m zipfile -l
+<setup>`, 7-Zip and every virus scanner can list and open it. (Up to 0.1.11 they were one 87 MB resource in our
+own compressed format, which looked like packed malware to a cloud virus check.) The archive's first file,
+`OpenRecomp-Setup.txt`, holds the SHA-256 of every other file; the program holds the SHA-256 of that list in its
+resource `SETUP`. Setup reads the archive with `tools\installer\zip.h` (our own bounded inflate) and unpacks and
+checks every file into a staging folder beside the install before it moves anything in. A Setup that was cut off
+while downloading says that it is damaged. No installer framework, no packer, nothing is downloaded; version
+information and an `asInvoker` manifest are in the program. It prints the sizes and the SHA-256 and writes
+`<setup>.sha256`. The program is not signed: check it on VirusTotal and with
+`MpCmdRun.exe -Scan -ScanType 3 -File <setup> -DisableRemediation` before handing it out.
 
 Command line: Setup `/S /D=<folder> /desktop /nodesktop /nostart /lang=<en|de|es|fr|ja|ko|pt> /log=<file>`;
 Uninstall `/S /removesettings /keepsettings /lang=.. /log=<file>`. Exit codes: 0 done, 1 cancelled, 2 failed,
@@ -77,9 +82,12 @@ Uninstall `/S /removesettings /keepsettings /lang=.. /log=<file>`. Exit codes: 0
 
 ## Checked
 
-`tests\test_installer.py` (payload round trip and damage, bundle refusals, all texts in 7 languages, per-user
-manifest; `OPENRECOMP_SETUP_BUILD_TEST=1` also compiles). The full install / shortcut start / update / uninstall
-walk was run on a second drive with a scratch `OPENRECOMP_HOME` (see the agent notes). Not checked: a clean
+`tests\test_installer.py` (archive round trip and damage, bundle refusals, all texts in 7 languages, per-user
+manifest). With `OPENRECOMP_SETUP_BUILD_TEST=1` also `tests\test_installer_zip.py` (zip.h against zlib with real,
+random and damaged data, once with the address checker) and `tests\test_installer_run.py` (real Setup programs with
+a small made-up bundle: install, update, damage, cut off, full disk, cancel, ended from outside, uninstall). These
+runs set `OPENRECOMP_SETUP_TEST_ROOT`: shortcuts and registry entries go to a test place, never to the real ones.
+Not checked: a clean
 Windows PC, SmartScreen and antivirus on other PCs, a path with non-ASCII characters by hand, 150 % scaling.
 
 ## Games from the launcher

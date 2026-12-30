@@ -2,8 +2,8 @@
 import os
 
 from . import manifest as mf
-from . import i18n, nav_playtime
-from .nav_common import GAP, SCREEN_W, SECTION_TITLES, SPINE_GAME, SPINE_SLOT, WIDE, badge, uri
+from . import game_kinds, i18n, nav_playtime, ps2_games
+from .nav_common import FULL_SHELF, GAP, SCREEN_W, SECTION_TITLES, SPINE_GAME, SPINE_SLOT, WIDE, WIDE_LEAST, badge, uri
 
 BUSY_TEXT = "@progress.installing"
 
@@ -27,7 +27,7 @@ def missing_hint(adapter):
 class Shelf:
     def tile_ids(self):
         ids = [g.id for g in self.games]
-        free = max(1, mf.TOTAL_SLOTS - len(ids))
+        free = 1 if len(ids) >= FULL_SHELF else max(1, mf.TOTAL_SLOTS - len(ids))      # one is enough beside many games
         slots, index = [], 0
         while len(slots) < free:
             slot = f"slot{index}"
@@ -153,7 +153,7 @@ class Shelf:
                     return
                 source = self._folder_source(g)
                 if not g.a.found() and self._setup_supported(g):
-                    # Not found: the Build section offers "Install" (download) and "Choose folder" (have it already)
+                    # Build offers both ways in: install a release or choose an existing folder.
                     self.screen = "hub"
                     self.sec[g.id] = "build"
                     self.focus[g.id + ":build"] = 0
@@ -181,7 +181,8 @@ class Shelf:
         widths = [SPINE_GAME if self.game_by_id(i) else SPINE_SLOT for i in ids]
         focus = min(self.start_focus, len(ids) - 1)
         others = sum(w + GAP for j, w in enumerate(widths) if j != focus)
-        wide = max(WIDE, SCREEN_W - others)
+        # a little narrower when that shows every tile whole (four games and the free place), else the row scrolls
+        wide = SCREEN_W - others if SCREEN_W - others >= WIDE_LEAST else WIDE
         total = wide + others
         before = sum(widths[j] + GAP for j in range(focus))
         x = -max(0, min(total - SCREEN_W, before - (SCREEN_W - wide) // 2))
@@ -207,8 +208,10 @@ class Shelf:
                 if missing and self._folder_source(g) and not any(game.a.found() for game in self.games):
                     t["subtitle"] = "@onboarding.title" if foc else st["status"]
                     t["empty"] = "@onboarding.source"
-                if missing and g.m.get("adapter") == "t4" and self._folder_source(g):
-                    t["empty"] = "@t4.onboarding_source"
+                if game_kinds.ps2(g.m):
+                    t["ps2Art"] = g.id if ps2_games.landscapes() else ""
+                if missing and game_kinds.recomp(g.m) and self._folder_source(g):
+                    t["empty"] = game_kinds.text(g.m, "onboarding_source")
                 if missing and g.a.source_state().get("running"):
                     t["bar"] = source_busy_text(g.a, g.a.source_state().get("id"))
                 if missing and self._setup_supported(g) and not g.a.source_state().get("running"):
@@ -226,8 +229,8 @@ class Shelf:
             ready = g.a.ready()
             missing = not g.a.found()
             v["hint"] = "@onboarding.hint" if missing and self._folder_source(g) and not any(game.a.found() for game in self.games) else g.a.status()["detail"]
-            if missing and g.m.get("adapter") == "t4" and self._folder_source(g):
-                v["hint"] = "@t4.onboarding_hint"
+            if missing and game_kinds.recomp(g.m) and self._folder_source(g):
+                v["hint"] = game_kinds.text(g.m, "onboarding_hint")
             if missing and missing_hint(g.a):
                 v["hint"] = missing_hint(g.a)          # the game says itself what is missing (TAG2: not found)
             source = g.a.source_state()
@@ -243,7 +246,7 @@ class Shelf:
                 needed = self._setup(g.id).get("required")
                 v["hint"] = "@setup.update_needed_hint" if needed else "@setup.update_hint"
                 v["prompts"].append(self.prompt("x", "@setup.update"))
-            elif setup_missing and not source.get("running") and not source.get("result"):
+            elif missing and self._setup_supported(g) and not source.get("running") and not source.get("result"):
                 v["hint"] = "@setup.tile_hint"
             if g.m.get("schema_version") == 1 and g.m.get("adapter") == "generic":
                 v["prompts"].append(self.prompt("x", "@library.manage"))

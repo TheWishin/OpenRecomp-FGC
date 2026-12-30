@@ -2,6 +2,7 @@
 only play in one launcher." Another launcher of the same game on this PC (the game's own launcher, a second OpenRecomp
 window): a clear note, no automatic login against it, no logout ping-pong. Also: a library change (add/remove a game,
 a folder chosen) keeps every unchanged game logged in. Fakes only, plus real processes and lock files for the detector."""
+import json
 import os
 import subprocess
 import sys
@@ -57,6 +58,20 @@ class DetectorTests(unittest.TestCase):
         self.assertFalse(other_launchers.native_running("t5dr", lines[1:]))
         self.assertFalse(other_launchers.native_running("t4", [lines[0], lines[2]]))
         self.assertFalse(other_launchers.native_running("fake", lines))
+
+    def test_the_ps2_launcher_s_folder_says_which_game_it_is(self):
+        with tempfile.TemporaryDirectory(prefix="games of a player ") as home:
+            for game in ("t5ps2", "tag1"):
+                os.makedirs(os.path.join(home, game, "launcher"))
+                with open(os.path.join(home, game, "release.json"), "w", encoding="utf-8") as f:
+                    json.dump(dict(game=game), f)
+            for tail in ("", " --game tag1"):
+                root = os.path.join(home, "tag1")
+                lines = [(1, f'"{root}\\python\\pythonw.exe" -I -B "{root}\\launcher\\ps2_launcher.pyw"{tail}')]
+                self.assertTrue(other_launchers.native_running("tag1", lines))
+                self.assertFalse(other_launchers.native_running("t5ps2", lines))
+            for line in (r'pythonw.exe launcher\ps2_launcher.pyw', r'"C:\gone\launcher\ps2_launcher.pyw"'):
+                self.assertFalse(other_launchers.native_running("tag1", [(1, line)]))
 
     @unittest.skipUnless(os.name == "nt", "process command lines are read on Windows")
     def test_a_real_process_running_the_t5dr_launcher_script_is_found(self):

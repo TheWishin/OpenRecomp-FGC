@@ -4,6 +4,8 @@ import inspect
 import math
 import time
 
+from .online_family import t4_family
+
 
 PREFIX = "feature_challenges:"
 FIRST_TO = (1, 2, 3, 5, 10)
@@ -37,7 +39,7 @@ def init(owner):
         stage=str(cfg.get("casual_stage") or "random")[:80],
         first_to=target if type(target) is int and target in FIRST_TO else 1,
         auto_skip=bool(cfg.get("auto_skip_after_round", False)))
-    if getattr(owner, "online_game", None) == "t4":
+    if t4_family(owner):
         rounds = cfg.get("t4_rounds", 2)
         owner._t5_challenge_prefs["rounds"] = rounds if type(rounds) is int and 1 <= rounds <= 5 else 2
     owner._t5_open_challenges = {}
@@ -91,7 +93,7 @@ def state(owner):
     ready = _sender(client) is not None
     prefs = dict(owner._t5_challenge_prefs)
     prefs.update(delay_max=_maximum(client), delay_supported=_ok(client, "multi_challenge_ok"),
-                 rounds_supported=getattr(owner, "online_game", None) == "t4" and _ok(client, "rounds_ok"),
+                 rounds_supported=t4_family(owner) and _ok(client, "rounds_ok"),
                  casual_supported=_ok(client, "casual_ok"), sets_supported=_ok(client, "casual_sets_ok"),
                  auto_skip_supported=_ok(client, "auto_skip_ok"), stages=_stages(client),
                  incoming=copy.deepcopy(owner._t5_incoming_challenge),
@@ -135,7 +137,7 @@ def _preferences(owner, action, client):
         if value not in tuple(str(n) for n in FIRST_TO):
             return None
         prefs[field] = int(value)
-    elif field == "rounds" and getattr(owner, "online_game", None) == "t4" and _ok(client, "rounds_ok"):
+    elif field == "rounds" and t4_family(owner) and _ok(client, "rounds_ok"):
         if value not in tuple(str(n) for n in range(1, 6)):
             return None
         prefs[field] = int(value)
@@ -215,7 +217,7 @@ def action(owner, action, client):
         choice = prefs["delay"]
         delay = int(choice) if choice != "auto" and int(choice) <= _maximum(client, target) and _ok(client, "multi_challenge_ok") else None
         first_to = prefs["first_to"] if _ok(client, "casual_sets_ok") else 1
-        rounds = prefs.get("rounds", 2) if getattr(owner, "online_game", None) == "t4" and _ok(client, "rounds_ok") else None
+        rounds = prefs.get("rounds", 2) if t4_family(owner) and _ok(client, "rounds_ok") else None
         name = str(player.get("name") or "")[:64]
 
         def work():

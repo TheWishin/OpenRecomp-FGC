@@ -37,8 +37,8 @@ mean the GUI thread was blocked for their duration.
 
 ## Changes
 
-- Shelf, hub, online layouts, build, settings and overlays use an asynchronous
-  `PageLoader`. A page exists only while its loader is active. The required
+- Shelf, hub, online layouts, build, settings and overlays use a `PageLoader`
+  (not asynchronous since 0.1.12: leaving a half loaded page could crash). A page exists only while its loader is active. The required
   root property is supplied before bindings run. Navigation state stays in Nav;
   no Qt was added to the state machine. The release inventory includes the loader.
 - Library and game-update modules load when their operations are requested.

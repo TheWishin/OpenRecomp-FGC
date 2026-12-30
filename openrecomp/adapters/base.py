@@ -25,6 +25,27 @@ def onoff(value):
     return 1 if value else 0
 
 
+# Games whose online side reads the pads by its own rule: the launcher keeps no "which pad plays online" choice.
+FIXED_ONLINE_PAD = ("t4", "ps2")
+
+
+def zip_install(manifest):
+    """A game that is added as its release folder or zip (Tekken 4, the PS2 games): dict(install_source, adding_text,
+    checking_text, text) with text(key, **values) giving that game's sentence; None for every other game."""
+    kind = manifest.get("adapter")
+    if kind == "t4":
+        from .t4_install import install_source
+        from .t4 import T4 as game
+    elif kind == "ps2":
+        from .ps2_install import install_source
+        from .ps2 import PS2 as game
+    else:
+        return None
+    from ..game_kinds import text
+    return dict(install_source=install_source, adding_text=game.adding_text, checking_text=game.checking_text,
+                text=lambda key, **values: text(manifest, key, **values))
+
+
 class Adapter:
     """A game that is not there (yet). Every method has the answer of a game with nothing to show."""
     native_label = ""
@@ -41,7 +62,7 @@ class Adapter:
         self.m = manifest
         self.config = config if config is not None else {}
         self.problem = ""
-        if self.m.get("adapter") == "t4":
+        if self.m.get("adapter") in FIXED_ONLINE_PAD:
             self.controls_online_selection()
 
     # ---------------------------------------------------------------- state
@@ -62,7 +83,7 @@ class Adapter:
 
     def known_installs(self):
         """[(root, version)]: the installs of this game the launcher knows, the folder in use first (known_installs)."""
-        if self.m.get("adapter") not in ("t4", "t5dr") or not getattr(self, "root", None):
+        if self.m.get("adapter") not in ("t4", "t5dr", "ps2") or not getattr(self, "root", None):
             return []
         from ..known_installs import known
         return known(self.config, self.m["id"], self.root)
@@ -154,7 +175,7 @@ class Adapter:
 
     def controls_online_selection(self):
         players = self.config.get("controls_online_player")
-        if self.m.get("adapter") == "t4":
+        if self.m.get("adapter") in FIXED_ONLINE_PAD:
             if isinstance(players, dict) and self.m["id"] in players:
                 players.pop(self.m["id"])
                 self.config_dirty = True
@@ -170,7 +191,7 @@ class Adapter:
             raise RuntimeError("@controls.running")
         if player is not None and (type(player) is not int or player not in (0, 1)):
             raise RuntimeError("@controls.unsupported")
-        if self.m.get("adapter") == "t4":
+        if self.m.get("adapter") in FIXED_ONLINE_PAD:
             self.controls_online_selection()
             return True
         players = self.config.get("controls_online_player")
@@ -446,12 +467,13 @@ class Missing(Adapter):
     def __init__(self, manifest, config=None):
         super().__init__(manifest, config)
         self._source_state = dict(running=False, result="", id="", ok=False)
-        if self.m.get("adapter") == "t4":
-            # A Tekken 4 folder is added here before the game is found: the T4 adapter's own texts, as on its pages.
+        if self.m.get("adapter") in ("t4", "ps2"):
+            # A Tekken 4 folder is added here before the game is found: the T4 adapter's own texts, as on its pages
+            # (the same for the PS2 games, with theirs).
             try:
-                from .t4 import T4
-                self.adding_text, self.checking_text = T4.adding_text, T4.checking_text
-            except Exception:  # noqa: BLE001 -- without the T4 code the neutral text stays
+                kind = zip_install(self.m)
+                self.adding_text, self.checking_text = kind["adding_text"], kind["checking_text"]
+            except Exception:  # noqa: BLE001 -- without the game's code the neutral text stays
                 pass
 
     def existing_installs(self, parent=""):
@@ -461,13 +483,14 @@ class Missing(Adapter):
         return []
 
     def sources(self):
-        t4 = self.m.get("adapter") == "t4"
-        if t4:
+        if self.m.get("adapter") in ("t4", "ps2"):
+            from ..game_kinds import text
             wrong = getattr(self, "wrong_folder", "")
             note = self._source_state["result"] if self._source_state["result"] != "reload" else ""
             if wrong and not note:
-                note = self.message("t4.folder_not_install", folder=wrong)
-            return [dict(id="folder", label="@t4.game_folder", title="@t4.choose_game_folder", value="@missing", ok=False,
+                note = text(self.m, "folder_not_install", folder=wrong)
+            return [dict(id="folder", label=text(self.m, "game_folder"), title=text(self.m, "choose_game_folder"),
+                         value="@missing", ok=False,
                          kind="file_or_folder", exts=[".zip"], dirs=[], hint="@folder_hint", note=note)]
         return [dict(id="folder", label="@game_folder", value="@missing", ok=False, kind="folder", exts=[], dirs=[],
                      hint="@folder_hint", note="")]
@@ -479,8 +502,9 @@ class Missing(Adapter):
         return None
 
     def set_source(self, sid, path):
-        if self.m.get("adapter") == "t4":
-            from .t4_install import install_source
+        if self.m.get("adapter") in ("t4", "ps2"):
+            kind = zip_install(self.m)
+            install_source, failed = kind["install_source"], kind["text"]("install_failed")
             if self._source_state["running"]:
                 return self.adding_text
             self._source_state = dict(running=True, result="", id=sid, ok=False)
@@ -489,15 +513,15 @@ class Missing(Adapter):
                 try:
                     result = install_source(self.m, self.config, path)
                 except Exception:  # noqa: BLE001 -- leave a controller-readable recovery path
-                    result = "@t4.install_failed"
+                    result = failed
                 self._source_state = dict(running=False, result=result, id=sid, ok=result == "reload")
 
             try:
                 self._source_thread = threading.Thread(target=install, daemon=True)
                 self._source_thread.start()
             except Exception:  # noqa: BLE001 -- a missing worker must not leave the launcher permanently busy
-                self._source_state = dict(running=False, result="@t4.install_failed", id=sid, ok=False)
-                return "@t4.install_failed"
+                self._source_state = dict(running=False, result=failed, id=sid, ok=False)
+                return failed
             return self.adding_text
         if self.m.get("adapter") == "t5dr":
             from .t5dr import root_candidates
@@ -750,8 +774,9 @@ class ProcessBuild:
         threading.Thread(target=self._pump, daemon=True).start()
 
     def _pump(self):
-        for line in self.proc.stdout:
-            self.on_line(line.rstrip("\r\n"))
+        with self.proc.stdout as output:
+            for line in output:
+                self.on_line(line.rstrip("\r\n"))
         self.code = self.proc.wait()
 
     def running(self):

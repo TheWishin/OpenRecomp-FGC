@@ -2,7 +2,7 @@
 import os
 import string
 
-from . import i18n
+from . import game_kinds, i18n
 from .nav_common import PICKER_VISIBLE, window
 
 
@@ -219,18 +219,18 @@ class Picker:
         try:
             message = self.install(None)
         except Exception:  # noqa: BLE001 -- a registration failure must not break the timer
-            self.say("@t4.install_failed", 12)
+            self.say("@ps2.install_failed" if game_kinds.ps2(game.m) else "@t4.install_failed", 12)
             return True
         self.say(message)
         if message == "@library.busy":
             return False
         if folder and message in ("@folder_saved", "@t5.folder_old"):
             self.say(i18n.message("t5.folder_taken", folder=i18n.literal(folder)), 15)
-        if message == "@folder_saved" and self.game and self.game.id == game.id and self.game.m.get("adapter") == "t4" and self.game.a.found():
+        if message == "@folder_saved" and self.game and self.game.id == game.id and game_kinds.recomp(self.game.m) and self.game.a.found():
             self.screen = "hub"
             self.sec[self.game.id] = "build"
             self.focus[self.game.id + ":build"] = 0
-            self.say("@t4.install_next", 12)
+            self.say(game_kinds.text(self.game.m, "install_next"), 12)
         return True
 
     def _view_picker(self, v):

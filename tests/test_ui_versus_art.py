@@ -13,7 +13,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 
 from openrecomp.app import UI_DIR
 from openrecomp.nav_feedback import match_view
-from test_ui_loads import FakeBackend, spin, wait_pages
+from test_ui_loads import FakeBackend, spin, until, wait_pages
 from test_ui_secondary_polish import scene_items
 from tools import online_shots
 
@@ -94,7 +94,7 @@ class VersusArt(unittest.TestCase):
                 self.assertAlmostEqual(picture.width(), portrait.width())
                 self.assertAlmostEqual(picture.height(), portrait.height())
                 self.assertFalse(picture.property("mirror"))
-                self.assertFalse(self.named("fighterFallback", portrait)[0].isVisible())
+                self.assertTrue(until(lambda: not self.named("fighterFallback", portrait)[0].isVisible()))
 
 
 if __name__ == "__main__":

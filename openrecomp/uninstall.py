@@ -15,12 +15,13 @@ from . import game_releases
 from . import safety
 from .manifest import user_dir
 
-GAMES = ("t4", "t5dr")
+GAMES = ("t4", "t5dr", "t5ps2", "tag1")
 NEVER_DELETE = (".iso", ".pkg", ".rap", ".edat", ".sdat", ".bin.iso", ".cue", ".chd")
 # Saves and replays per game, relative to its folder (kept unless the player removes everything).
 KEEP = {"t4": ("save", "launcher/save", "logs/netplay-results"),
         "t5dr": ("native/gamedata", "native/gamedata-online", "native/replays", "native/save-backups",
-                 "gamedata", "gamedata-online", "replays", "save-backups")}
+                 "gamedata", "gamedata-online", "replays", "save-backups"),
+        "t5ps2": ("save",), "tag1": ("save",)}
 SETUP_UNINSTALLER = "Uninstall OpenRecomp.exe"
 WAIT_SECONDS = 6            # the zip copy's folder goes this long after the launcher quit
 SETUP_RECORD = "OpenRecomp-install.txt"

@@ -1,14 +1,14 @@
-"""tools/make_installer.py and tools/installer/setup.cpp: payload format, bundle checks, texts, manifest.
+"""tools/make_installer.py and tools/installer/setup.cpp: the archive, bundle checks, texts, manifest.
 
 Compiling the real Setup needs Visual Studio's C++ tools and takes a while: set OPENRECOMP_SETUP_BUILD_TEST=1
-for that test (the release check and the installer proof run it).
+for that test (the release check and the installer proof run it). zip.h: test_installer_zip.py; real Setup
+programs: test_installer_run.py.
 """
 import hashlib
 import io
 import os
 from pathlib import Path
 import re
-import struct
 import sys
 import tempfile
 import unittest
@@ -85,47 +85,71 @@ class FullSetupGamesTest(unittest.TestCase):
                 with self.assertRaises(mi.InstallerError):
                     mi.game_files({game: self.release(work, "x", names)})
 
-    @unittest.skipUnless(os.name == "nt", "the Windows Compression API")
     def test_release_zips_are_stored_not_compressed_again(self):
-        blob, _ = mi.build_payload([("bundled-games/t4/x.zip", b"A" * 100_000), ("OpenRecomp-FGC/a.txt", b"A" * 100_000)],
-                                   "1.0.0")
-        header, files = mi.parse_payload(blob)
+        blob = archive_of([("bundled-games/t4/x.zip", b"A" * 100_000), ("OpenRecomp-FGC/a.txt", b"A" * 100_000)])
+        _header, files = mi.parse_setup(blob)
         self.assertEqual(dict(files)["bundled-games/t4/x.zip"], b"A" * 100_000)
         self.assertGreater(len(blob), 100_000)       # the zip stored, the text compressed
-        self.assertLess(len(blob), 150_000)
+        self.assertLess(len(blob), 110_000)
 
 
-@unittest.skipUnless(os.name == "nt", "the Windows Compression API")
-class PayloadTest(unittest.TestCase):
-    def test_round_trip_with_every_method_and_checksums(self):
-        files = [("a/empty.txt", b""), ("a/small.txt", b"hello"), ("b/text.py", b"print('x')\n" * 5000),
-                 ("c/random.bin", os.urandom(200_000))]
-        blob, unpacked = mi.build_payload(files, "0.9.0")
-        self.assertEqual(unpacked, sum(len(d) for _, d in files))
-        header, back = mi.parse_payload(blob)
-        self.assertEqual(header["version"], "0.9.0")
-        self.assertEqual(back, files)
-        self.assertLess(len(blob), unpacked)        # the text compresses, random data is stored
+def archive_of(files, version="0.9.0", program=b""):
+    """The bytes of a Setup whose program is only `program` (append_archive without its checksum step)."""
+    from unittest import mock
+    with tempfile.TemporaryDirectory() as work, mock.patch.object(mi, "fix_checksum"):
+        out = Path(work) / "setup.exe"
+        out.write_bytes(program)
+        mi.append_archive(out, files, mi.file_list(files, version))
+        return out.read_bytes()
 
-    def test_damaged_payload_is_refused(self):
-        blob, _ = mi.build_payload([("x.txt", b"some text " * 1000)], "0.9.0")
+
+class ArchiveTest(unittest.TestCase):
+    FILES = [("a/empty.txt", b""), ("a/small.txt", b"hello"), ("b/text.py", b"print('x')\n" * 5000),
+             ("b/\u00e4\u30c6.txt", b"name"), ("c/random.bin", os.urandom(200_000))]
+
+    def test_round_trip_and_checksums(self):
+        blob = archive_of(self.FILES)
+        header, back = mi.parse_setup(blob)
+        self.assertEqual((header["version"], header["name"], header["files"]), ("0.9.0", "OpenRecomp-FGC", "5"))
+        self.assertEqual(back, self.FILES)
+        self.assertLess(len(blob), sum(len(d) for _, d in self.FILES))     # the text compresses, random is stored
+        self.assertEqual(blob, archive_of(self.FILES))                      # the same files give the same archive
+
+    def test_it_is_an_ordinary_zip_behind_the_program(self):
+        listing = mi.file_list(self.FILES, "0.9.0")
+        program = b"MZ" + b"\0" * 500 + hashlib.sha256(listing).hexdigest().encode() + b"\0" * 500
+        blob = archive_of(self.FILES, program=program)
+        self.assertTrue(blob.startswith(program + b"PK\3\4"))
+        with zipfile.ZipFile(io.BytesIO(blob)) as z:
+            self.assertEqual(z.namelist(), [mi.LIST_NAME] + [p for p, _ in self.FILES])
+            self.assertIsNone(z.testzip())
+            self.assertEqual(z.infolist()[0].header_offset, len(program))
+            self.assertLessEqual({i.compress_type for i in z.infolist()}, {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
+        self.assertEqual(mi.parse_setup(blob)[1], self.FILES)
+        with self.assertRaises(mi.InstallerError):          # the program of another Setup
+            mi.parse_setup(archive_of(self.FILES, program=b"MZ" + b"\0" * 500))
+
+    def test_damaged_is_refused(self):
+        blob = archive_of(self.FILES)
+        with zipfile.ZipFile(io.BytesIO(blob)) as z:
+            at = z.infolist()[-1].header_offset + 1000
         damaged = bytearray(blob)
-        damaged[-5] ^= 0xFF
-        with self.assertRaises(mi.InstallerError):
-            mi.parse_payload(bytes(damaged))
-        with self.assertRaises(mi.InstallerError):
-            mi.parse_payload(blob + b"!")
+        damaged[at] ^= 0xFF
+        for bad in (bytes(damaged), blob[:-30], blob[:len(blob) // 2], b""):
+            with self.assertRaises(mi.InstallerError):
+                mi.parse_setup(bad)
 
-    def test_entry_layout_is_what_setup_reads(self):
-        blob, _ = mi.build_payload([("dir/file.txt", b"abc")], "1.0.0")
-        self.assertEqual(blob[:8], b"ORSETUP1")
-        (length,) = struct.unpack_from("<I", blob, 8)
-        pos = 12 + length
-        (n,) = struct.unpack_from("<I", blob, pos)
-        self.assertEqual(blob[pos + 4:pos + 4 + n], b"dir/file.txt")
-        size, stored, method = struct.unpack_from("<QQI", blob, pos + 4 + n)
-        self.assertEqual((size, stored, method), (3, 3, mi.STORED))
-        self.assertEqual(blob[pos + 4 + n + 20:pos + 4 + n + 52], hashlib.sha256(b"abc").digest())
+    def test_a_file_that_is_not_in_the_list_is_refused(self):
+        data = io.BytesIO(archive_of(self.FILES))
+        with zipfile.ZipFile(data, "a") as z:
+            z.writestr("extra.txt", "x")
+        with self.assertRaises(mi.InstallerError):
+            mi.parse_setup(data.getvalue())
+
+    def test_setup_and_tool_agree_on_the_list(self):
+        self.assertIn(f'LIST_NAME = "{mi.LIST_NAME}"', SETUP)
+        self.assertIn('L"SETUP", RT_RCDATA', SETUP)
+        self.assertIn("SETUP RCDATA", Path(mi.__file__).read_text(encoding="utf-8"))
 
 
 class SetupSourceTest(unittest.TestCase):
@@ -140,7 +164,7 @@ class SetupSourceTest(unittest.TestCase):
     def test_per_user_without_admin_rights(self):
         manifest = (ROOT / "tools" / "installer" / "setup.manifest").read_text(encoding="utf-8")
         self.assertIn('level="asInvoker"', manifest)
-        self.assertIn("HKEY_CURRENT_USER, UNINSTALL_KEY", SETUP)
+        self.assertIn("HKEY_CURRENT_USER, reg_key(UNINSTALL_KEY)", SETUP)
         self.assertNotIn("HKEY_LOCAL_MACHINE", SETUP)
 
     def test_the_window_installs_worker_thread_starts_com_for_the_shortcuts(self):
@@ -149,6 +173,10 @@ class SetupSourceTest(unittest.TestCase):
         self.assertLess(body.index("CoInitializeEx"), body.index("install("))
         self.assertIn("CoUninitialize", body)
         self.assertIn("could not make the Start menu shortcut", SETUP)
+
+    def test_the_window_gets_the_workers_progress(self):
+        # Up to 0.1.11 nobody set Progress::window: the bar and the status line stayed empty during the install.
+        self.assertIn("g.pr.window = h;", SETUP[SETUP.index("case WM_CREATE:"):SETUP.index("case WM_CTLCOLORSTATIC")])
 
     def test_uninstall_keeps_games_and_saves(self):
         body = SETUP[SETUP.index("static void remove_settings"):SETUP.index("static std::vector<std::wstring> leftovers")]
@@ -175,22 +203,23 @@ class BuildTest(unittest.TestCase):
 
         def registered():
             try:
-                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\OpenRecomp-FGC\Setup"):
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                                    r"Software\OpenRecomp-FGC-SetupTest\Software\OpenRecomp-FGC\Setup"):
                     return True
             except OSError:
                 return False
-        if registered():
-            self.skipTest("OpenRecomp-FGC is installed for this user: Setup /S refuses another folder")
         with tempfile.TemporaryDirectory() as work:
             work = Path(work)
             facts = mi.make(bundle(), work / "dist", log=lambda *a: None)
             self.assertEqual(facts["warnings"], [])
             setup = facts["setup"]
             # Never run a Setup without the failure hook: it would really install (shortcut, Apps & Features).
-            self.assertIn("OPENRECOMP_SETUP_TEST_FAIL_AT".encode("utf-16-le"), Path(setup).read_bytes())
+            for hook in ("OPENRECOMP_SETUP_TEST_FAIL_AT", "OPENRECOMP_SETUP_TEST_ROOT"):
+                self.assertIn(hook.encode("utf-16-le"), Path(setup).read_bytes())
 
             def run(folder, fail_at):
-                env = dict(os.environ, OPENRECOMP_SETUP_TEST_FAIL_AT=str(fail_at))
+                env = dict(os.environ, OPENRECOMP_SETUP_TEST_FAIL_AT=str(fail_at),
+                           OPENRECOMP_SETUP_TEST_ROOT=str(work / "root"))
                 return subprocess.run([setup, "/S", "/nostart", "/nodesktop", "/D=" + str(folder),
                                        "/log=" + str(work / "setup.log")], env=env, timeout=120).returncode
 

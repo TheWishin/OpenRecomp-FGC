@@ -1780,6 +1780,10 @@ class T4Online(T4Direct, Online):
             return True
         if self._online_phase != "playing" or self._online_busy:
             return changed
+        return self._online_poll_playing(changed)
+
+    def _online_poll_playing(self, changed):
+        """The running match: what the game says, the relay when the two games do not hear each other, its end."""
         run = getattr(self, "_online_owned_run", None)
         self._online_read_evidence()
         if run is None:

@@ -4,13 +4,13 @@ import hashlib
 import importlib.util
 import json
 import os
-import re
 import sys
 import threading
 import time
 
-from .base import Adapter, ProcessBuild, add_path, expand_locations, onoff
+from .base import ProcessBuild, add_path, expand_locations, onoff
 from .launch_guard import LaunchGuard
+from .recomp_game import STEP_RE, RecompGame, friendly_time  # noqa: F401 -- STEP_RE stays importable here
 from . import t4_region
 from .t4_online import T4Online
 from .t4_support import T4Support
@@ -22,7 +22,6 @@ from ..fighter_render import t4_cache_token
 from ..manifest import art_dir, config_int, save_config
 from ..game_releases import clear_rebuild, installed_version, rebuild_required
 
-STEP_RE = re.compile(r"^\[(\d+)/(\d+)\]\s+(\w+)\s+-\s+(.*)$")
 GRAPHICS_OPTIONS = {
     "aa": [("off", "@off"), ("fxaa", "@aa.fxaa"), ("smaa", "@aa.smaa"),
            ("ssaa2", "@aa.ssaa2"), ("ssaa3", "@aa.ssaa3"), ("ssaa4", "@aa.ssaa4"),
@@ -140,8 +139,12 @@ def load_core(root):
     return core
 
 
-class T4(T4Controls, T4Support, T4Online, Adapter):
+class T4(T4Controls, T4Support, T4Online, RecompGame):
+    """Tekken 4. The parts it shares with the PS2 games (one game process behind a reservation, the ISO check, the
+    folder row, the build output's step lines) are RecompGame's (recomp_game.py)."""
     native_label = "@t4.native_label"
+    net_env = "TEKKEN4_NET"
+    iso_config_key = "t4_iso_verified"
     other_launcher_game = "t4"           # its own launcher open too: other_launchers
     adding_text = "@t4.installing"       # a chosen T4 release folder or zip is being added
     checking_text = "@iso.checking"      # the chosen ISO is being checked
@@ -322,56 +325,14 @@ class T4(T4Controls, T4Support, T4Online, Adapter):
     def fullscreen_env(self):
         return {"TEKKEN4_FULLSCREEN": "1"}
 
-    def start(self, extra_env=None):
-        with self._play_lock:
-            if self._source_state["running"] or self._building():
-                raise RuntimeError("@t4.work_busy")
-            if self._online_work_active() and not (extra_env or {}).get("TEKKEN4_NET"):
-                raise RuntimeError("@online.game_running")
-            proc = getattr(self.run, "proc", None)
-            if callable(getattr(proc, "poll", None)) and self.running():
-                raise RuntimeError("@online.game_running")
-            previous = getattr(self, "_launch_guard", None)
-            if previous is not None and proc is not None and proc.poll() is not None:
-                previous.release()
-            reservation = LaunchGuard("t4").acquire()
-            started = False
-            try:
-                exe, _why = self.core.find_runtime(self.s)
-                if not exe:
-                    raise RuntimeError("@online.build_required")
-                active = game_process_running(os.path.basename(exe))
-                if active is None:
-                    raise RuntimeError("@online.process_unknown")
-                if active:
-                    raise RuntimeError("@online.game_running")
-                pid = self._start(extra_env)
-                started = True
-                self._launch_guard = reservation
-                run = self.run
-                reservation.watch(lambda: self._launch_active(run))
-            except Exception:
-                run = self.run
-                proc = getattr(run, "proc", None)
-                try:
-                    active = callable(getattr(proc, "poll", None)) and self._launch_active(run)
-                except Exception:
-                    active = True
-                if active:
-                    if started:
-                        try:
-                            run.stop()
-                        except Exception:  # noqa: BLE001 -- preserve the handle for another stop
-                            pass
-                    self._launch_guard = reservation
-                    try:
-                        reservation.watch(lambda: self._launch_active(run))
-                    except Exception:  # noqa: BLE001 -- an unwatched reservation must stay held
-                        pass
-                else:
-                    reservation.release()
-                raise
-            return pid
+    def _new_launch_guard(self):
+        return LaunchGuard("t4")
+
+    def _game_process_running(self, image):
+        return game_process_running(image)
+
+    def _install_source(self):
+        return install_source
 
     def _start(self, extra_env=None):
         problems = self.problems()
@@ -447,34 +408,6 @@ class T4(T4Controls, T4Support, T4Online, Adapter):
                     pass
             raise
         return run.proc.pid
-
-    def _launch_active(self, run):
-        active = run.proc.poll() is None
-        # A failed waiter cannot release the native lock; do so only after confirmed exit.
-        if not active and getattr(self, "_unwaited_run", None) is run:
-            with self._settings_lock:
-                if self._unwaited_run is run:
-                    self.core.release_run_lock()
-                    self._unwaited_run = None
-        return active
-
-    def _wait(self, run):
-        try:
-            record = run.wait()
-        finally:
-            self.core.release_run_lock()
-        with self._settings_lock:
-            self.s["last_run"] = record
-            self.core.save_settings(self.s)
-
-    def running(self):
-        return bool(self.run and self.run.proc and self._launch_active(self.run))
-
-    def stop(self):
-        if self.run:
-            self.run.stop()
-            if getattr(self, "_unwaited_run", None) is self.run:
-                self._launch_active(self.run)
 
     def open_native(self):
         if getattr(self.core, "source_only", False):
@@ -811,12 +744,7 @@ class T4(T4Controls, T4Support, T4Online, Adapter):
                 self.config.pop("build_resume", None)
             self._resume_save = None
             self.config_dirty = True
-        if getattr(self, "_iso_save_pending", None):
-            key, stamp = self._iso_save_pending
-            self._iso_save_pending = None
-            saved = self.config.get("t4_iso_verified")
-            self.config["t4_iso_verified"] = dict(saved if isinstance(saved, dict) else {}, **{key: stamp})
-            self.config_dirty = True
+        super()._save_pending()             # the verified ISO (RecompGame)
 
     def build_resume_pending(self):
         """Windows was restarted to finish installing the build tools (within two weeks): continue the build."""
@@ -829,91 +757,10 @@ class T4(T4Controls, T4Support, T4Online, Adapter):
         self._save_pending()
         self.build_start()
 
-    def _remembered_iso(self):
-        """An ISO this launcher verified before stays verified while it is the same file (path, size, time): a
-        restart (for example after installing the build tools) must not send the player back to choosing it."""
-        try:
-            iso = self.core.effective_iso(self.s) or ""
-        except Exception:  # noqa: BLE001 -- unknown = check again
-            return None
-        saved = (self.config.get("t4_iso_verified") or {}).get(os.path.normcase(os.path.abspath(self.root)))
-        stamp = self._iso_stamp(iso) if iso else None
-        if stamp is not None and isinstance(saved, list) and [stamp[0], stamp[1], stamp[2]] == saved:
-            return stamp
-        return None
-
-    def set_source(self, sid, path):
-        if self._source_state["running"]:
-            return "@t4.installing" if self._source_state["id"] == "folder" else "@iso.checking"
-        if self._online_work_active() or self.running() or self._building():
-            return "@t4.work_busy"
-        if sid == "folder":
-            self._source_state = dict(running=True, result="", id=sid, ok=False)
-            try:
-                self._source_thread = threading.Thread(target=self._replace_install, args=(path,), daemon=True)
-                self._source_thread.start()
-            except Exception:  # noqa: BLE001 -- keep source selection available if the worker cannot start
-                self._source_state = dict(running=False, result="@t4.install_failed", id=sid, ok=False)
-                return "@t4.install_failed"
-            return "@t4.installing"
-        self.iso_note = "@iso.checking"
-        self._source_state = dict(running=True, result="", id=sid, ok=False)
-        try:
-            self._source_thread = threading.Thread(target=self._check_iso, args=(path,), daemon=True)
-            self._source_thread.start()
-        except Exception as error:  # noqa: BLE001 -- do not strand the source row in Checking
-            self.iso_note = self.message("iso.check_failed", error=str(error) or error.__class__.__name__)
-            self._source_state = dict(running=False, result=self.iso_note, id=sid, ok=False)
-            return self.iso_note
-        return "@iso.checking"
-
-    def _replace_install(self, path):
-        try:
-            result = install_source(self.m, self.config, path)
-        except Exception:  # noqa: BLE001 -- the registration result is shown by the source picker
-            result = "@t4.install_failed"
-        self._source_state = dict(running=False, result=result, id="folder", ok=result == "reload")
-
-    @staticmethod
-    def _iso_stamp(path):
-        try:
-            info = os.stat(path)
-            return os.path.normcase(os.path.abspath(path)), info.st_size, info.st_mtime_ns
-        except OSError:
-            return None
-
     def region_problem(self):
         """US release only (t4_region): the source core checks its tree; a portable install is checked here."""
         check = getattr(self.core, "region_problem", None)
         return check() if callable(check) else t4_region.tree_problem(self.root)
-
-    def _check_iso(self, path):
-        accepted = False
-        try:
-            before = self._iso_stamp(path)
-            region = self.region_problem()
-            ok, reason = (False, region) if region else self.core.verify_iso(path)
-            if not ok:
-                result = self.message("iso.refused", error=reason)
-            elif before is None or before != self._iso_stamp(path):
-                result = "@iso.changed"
-            else:
-                with self._settings_lock:
-                    settings = dict(self.s, iso=path)
-                    self.core.save_settings(settings)
-                    self.s["iso"] = path
-                self._verified_iso = before
-                self._iso_save_pending = (os.path.normcase(os.path.abspath(self.root)), list(before))
-                accepted = True
-                result = "@iso.confirmed"
-        except Exception as error:  # noqa: BLE001 -- verifier or storage failures remain visible in Build
-            result = self.message("iso.check_failed", error=str(error) or error.__class__.__name__)
-        self.iso_note = result
-        self._source_state = dict(running=False, result=result, id="iso", ok=accepted)
-
-    def source_state(self):
-        self._save_pending()
-        return dict(self._source_state)
 
     def build_ready(self):
         if self._online_work_active():
@@ -984,19 +831,6 @@ class T4(T4Controls, T4Support, T4Online, Adapter):
             self.last_result = self.message("t4.build_start_failed", error=str(error) or error.__class__.__name__)
             raise
         threading.Thread(target=self._build_end, args=(self.build,), daemon=True).start()
-
-    def _on_line(self, line):
-        self.build_lines = (self.build_lines + [line])[-40:]
-        if line.lstrip().startswith("FAILED at step "):
-            # The script repeats its output tail after this diagnostic.
-            self.build_error = line.strip()
-        m = STEP_RE.match(line)
-        if m:
-            n, total, name = int(m.group(1)), int(m.group(2)), m.group(3)
-            if self.build_step:
-                self.build_done[self.build_step] = True
-            self.build_step = name
-            self.build_step_no = (n, total)
 
     def _build_end(self, build):
         while build.running():
@@ -1091,14 +925,6 @@ class T4(T4Controls, T4Support, T4Online, Adapter):
             self._pipeline["cancel"] = True          # stops after the tool being installed now (never mid-install)
         elif self.build:
             self.build.cancel()
-
-
-def friendly_time(stamp):
-    """2026-10-30 02:06:42 -> 30.10., 02:06"""
-    if not isinstance(stamp, str):
-        return "@never"
-    m = re.match(r"\d{4}-(\d\d)-(\d\d) (\d\d:\d\d)", stamp or "")
-    return f"{m.group(2)}.{m.group(1)}., {m.group(3)}" if m else "@never"
 
 
 def state_json(path):

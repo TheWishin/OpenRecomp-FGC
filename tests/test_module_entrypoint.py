@@ -43,7 +43,7 @@ class ModuleEntrypoint(unittest.TestCase):
             self.assertIn(COMPLETE, result.stdout, result.stdout + result.stderr)
             report = json.loads(result.stdout.split(COMPLETE, 1)[1].splitlines()[0])
             self.assertEqual(report["entry"], "openrecomp.__main__")
-            self.assertEqual(report["adapters"], ["T4" if t4 else "Missing", "Missing"] +
+            self.assertEqual(report["adapters"], ["T4" if t4 else "Missing", "Missing", "Missing", "Missing"] +
                              (["Generic"] if generic else []))
             self.assertTrue(report["quit"])
             self.assertEqual(list(Path(home).glob(".config-*.tmp")), [])
@@ -175,10 +175,10 @@ def run_child():
         check(isinstance(window, QWindow) and window.isVisible(), "Real window did not start")
         check(window.property("wantFull") is False, "--windowed was not honored")
         check(nav.screen == "start" and not nav.overlay, "First-run shelf did not load")
-        check([g.id for g in nav.games] == ["t4", "t5dr"] +
+        check([g.id for g in nav.games] == ["t4", "t5dr", "t5ps2", "tag1"] +
               (["example"] if scenario["generic"] else []), "Real manifest discovery did not run")
         check([type(g.a).__name__ for g in nav.games] ==
-              (["T4" if scenario["t4"] else "Missing", "Missing"] +
+              (["T4" if scenario["t4"] else "Missing", "Missing", "Missing", "Missing"] +
                (["Generic"] if scenario["generic"] else [])), "Real adapters were not used")
         check(all(not tile["hero"] for tile in backend.view["shelf"]["tiles"]), "Unexpected artwork")
         report.update(entry="openrecomp.__main__", adapters=[type(g.a).__name__ for g in nav.games])
@@ -190,15 +190,15 @@ def run_child():
                   "Last-run time did not reach the real shelf view")
         backend._tick()  # Release the initial pad suppression.
         if scenario["generic"]:
-            press("right")
-            press("right")
+            for _ in range(4):
+                press("right")
             press("confirm")
             check(nav.game.id == "example" and nav.overlay == "picker", "Generic onboarding did not open")
             check(nav.picker is not None, "Generic recovery picker is missing")
             report["generic_onboarding"] = True
             press("back")
-            press("left")
-            press("left")
+            for _ in range(4):
+                press("left")
         press("right")
         press("confirm")
         # T5DR not found: its Build section with Install (download) first and Choose folder after it

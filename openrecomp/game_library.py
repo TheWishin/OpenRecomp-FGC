@@ -10,7 +10,7 @@ import urllib.request
 import uuid
 from urllib.parse import urlsplit
 
-from . import manifest as mf
+from . import manifest as mf, ps2_games
 
 MANIFEST_NAME = "openrecomp-game.json"
 MAX_RELEASE_METADATA = 256 * 1024
@@ -36,6 +36,9 @@ def local_game_folder(source, games):
             elif kind == "t4":
                 from .adapters.t4_install import root_candidates
                 roots = root_candidates(source)
+            elif ps2_games.is_game(m):
+                from .adapters.ps2_install import root_candidates
+                roots = root_candidates(m["id"], source)
             elif m.get("schema_version") == 2 and m.get("builtin"):
                 from .adapters.manifest_game import detect_files, is_install
                 detect = detect_files(m)

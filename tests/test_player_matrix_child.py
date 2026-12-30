@@ -30,6 +30,21 @@ class LocalOnly(unittest.TestCase):
                 self.assertFalse(child.local_host(host))
 
 
+class ChosenFolder(unittest.TestCase):
+    def test_a_finished_folder_check_waits_until_the_launcher_took_the_game_in(self):
+        from openrecomp.adapters import base
+        kind = dict(install_source=lambda manifest, config, path: "reload", adding_text="", checking_text="",
+                    text=lambda key, **values: key)
+        with mock.patch.object(base, "zip_install", lambda manifest: kind):
+            missing = base.Missing(dict(id="t4", adapter="t4", short="T4", title="T4"), {})
+            self.assertFalse(child.source_pending(missing.source_state()))
+            missing.set_source("folder", "T4")
+            missing._source_thread.join(10)
+        self.assertEqual((missing.source_state()["running"], missing.found()), (False, False))
+        self.assertTrue(child.source_pending(missing.source_state()))       # the exchange comes with the next tick
+        self.assertFalse(child.source_pending(dict(running=False, result="@t4.install_invalid")))
+
+
 class LauncherFiles(unittest.TestCase):
     def test_what_the_t5dr_launcher_relies_on_is_hashed_and_absence_counts(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:

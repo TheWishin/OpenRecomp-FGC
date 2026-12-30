@@ -7,6 +7,8 @@ import re
 import tempfile
 from urllib.parse import urlsplit
 
+from . import ps2_games
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 BUILTIN_DIR = os.path.join(os.path.dirname(HERE), "games")
 SECTIONS = ("play", "online", "build", "replays", "settings")
@@ -104,7 +106,7 @@ def validate_external(m):
         raise ManifestError("Unsupported public manifest version or adapter.")
     if not isinstance(m["id"], str) or not _ID.fullmatch(m["id"]) or _RESERVED.fullmatch(m["id"]):
         raise ManifestError("Invalid game id.")
-    if m["id"].lower() in ("t4", "t5dr"):
+    if m["id"].lower() in ("t4", "t5dr") + ps2_games.GAMES:
         raise ManifestError("A third-party game cannot replace a built-in game.")
     for key in ("title", "author", "license"):
         _text(m[key], 160)
@@ -250,6 +252,8 @@ def validate(m, builtin=False, warnings=None):
             raise ManifestError(f"The manifest has no \"{key}\".")
     if m["adapter"] not in ADAPTERS:
         raise ManifestError(f"Unknown adapter \"{m['adapter']}\".")
+    if m["id"].lower() in ps2_games.GAMES:
+        raise ManifestError("A file cannot replace a built-in game.")
     if not all(c.isalnum() or c in "-_" for c in m["id"]):
         raise ManifestError("The id may only hold letters, digits, - and _.")
     if len(m["accent"]) != 7 or m["accent"][0] != "#":
@@ -324,6 +328,8 @@ def load_all(dirs=None):
     from . import game_manifest
     found, problems = {}, []
     for d in dirs or (BUILTIN_DIR, user_games_dir()):
+        if os.path.normcase(os.path.abspath(d)) == os.path.normcase(os.path.abspath(BUILTIN_DIR)):
+            found.update((m["id"], m) for m in ps2_games.manifests())
         try:
             names = sorted(os.listdir(d))
         except OSError:
@@ -341,7 +347,7 @@ def load_all(dirs=None):
             except ManifestError as e:
                 problems.append(f"{name}: {e}")
                 data = _raw_v2(path)
-                if data is not None:
+                if data is not None and str(data.get("id")).lower() not in ps2_games.GAMES:
                     m = game_manifest.broken(path, data, e)
                     if m["id"] not in found:
                         found[m["id"]] = m

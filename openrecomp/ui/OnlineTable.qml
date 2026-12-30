@@ -20,7 +20,7 @@ Item {
         visible: table.line.kind === "thead"; x: 10; y: 8; width: Math.max(1, parent.width - 20)
         Repeater {
             model: table.line.kind === "thead" ? table.line.cols || [] : []
-            OnlineHelp { required property var modelData; width: Math.max(1, heading.width * modelData.w); text: modelData.label || ""; font.weight: Font.DemiBold; rightPadding: 10 }
+            WholeWords { required property var modelData; objectName: "onlineHelpText"; width: Math.max(1, heading.width * modelData.w); text: modelData.label || ""; color: Theme.muted; font.family: "IBM Plex Sans"; font.weight: Font.DemiBold; basePx: Theme.onlinePx(14); rightPadding: 10 }
         }
     }
     Column {
@@ -38,7 +38,9 @@ Item {
                     required property var modelData
                     required property int index
                     width: Math.max(12, cells.width * ((table.columns[index] || {}).w || 0))
-                    height: Math.max(1, textColumn.implicitHeight, visuals.implicitHeight)
+                    height: Math.max(1, textColumn.y + textColumn.implicitHeight, visuals.implicitHeight)
+                    // a narrow cell: the text goes below its lock or picture instead of breaking beside it
+                    readonly property bool below: visuals.width > 0 && Math.max(cellText.widestWord, cellHint.widestWord) > cell.width - visuals.width - 12
                     Row {
                         id: visuals; spacing: 4
                         Row {
@@ -62,10 +64,10 @@ Item {
                         }
                     }
                     Column {
-                        id: textColumn; x: visuals.width ? visuals.width + 4 : 0; width: Math.max(1, cell.width - x - 8); spacing: 2
-                        OnlineLabel { width: parent.width; visible: !!text; text: cell.modelData.text || ""; font.weight: cell.modelData.bold ? Font.DemiBold : Font.Normal; wrapMode: cell.modelData.character ? Text.NoWrap : Text.Wrap; elide: cell.modelData.character ? Text.ElideRight : Text.ElideNone }
+                        id: textColumn; x: visuals.width && !cell.below ? visuals.width + 4 : 0; y: cell.below ? visuals.height + 2 : 0; width: Math.max(1, cell.width - x - 8); spacing: 2
+                        WholeWords { id: cellText; objectName: "onlineFieldLabel"; color: Theme.text; font.family: "IBM Plex Sans"; basePx: Theme.onlinePx(16); width: parent.width; visible: !!text; text: cell.modelData.text || ""; font.weight: cell.modelData.bold ? Font.DemiBold : Font.Normal; wrapMode: cell.modelData.character ? Text.NoWrap : Text.Wrap; elide: cell.modelData.character ? Text.ElideRight : Text.ElideNone }
                         OnlineHelp { objectName: "onlineAreaLanguage"; width: parent.width; visible: !!cell.modelData.tags; text: cell.modelData.tags || "" }
-                        OnlineHelp { width: parent.width; visible: !!cell.modelData.hint; text: cell.modelData.hint || "" }
+                        WholeWords { id: cellHint; objectName: "onlineHelpText"; color: Theme.muted; font.family: "IBM Plex Sans"; basePx: Theme.onlinePx(14); width: parent.width; visible: !!cell.modelData.hint; text: cell.modelData.hint || "" }
                     }
                 }
             }

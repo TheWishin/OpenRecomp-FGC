@@ -6,9 +6,9 @@ returns the space dict at once).
 """
 import os
 
-from . import i18n
+from . import game_kinds, i18n, ps2_games
 
-SETUP_GAMES = ("t5dr", "t4")
+SETUP_GAMES = ("t5dr", "t4") + ps2_games.GAMES      # the games with a release source (game_releases.SOURCES)
 STEP_TEXT = {"download": "@setup.step_download", "check": "@setup.step_check", "unpack": "@setup.step_unpack",
              "swap": "@setup.step_swap"}
 # The launcher's own update: looking up the release, download, verify, unpack, copy the helper, restart.
@@ -17,12 +17,19 @@ UPDATE_STEP_TEXT = {"lookup": "@updates.step_lookup", "download": "@setup.step_d
                     "restart": "@updates.step_restart"}
 
 
+def install_title(gid):
+    """"Install Tekken 4": the row's label and the dialog's title."""
+    if gid in ps2_games.GAMES:
+        return i18n.message("setup.install_name", name=i18n.literal(ps2_games.profile(gid)["name"]))
+    return "@setup.install_t5dr" if gid == "t5dr" else "@setup.install_t4"
+
+
 class GameSetupNav:
     def _setup(self, gid):
         return (getattr(self, "setup_state", None) or {}).get(gid) or {}
 
     def _setup_supported(self, g):
-        return g is not None and g.m.get("adapter") in SETUP_GAMES and getattr(self, "on_setup", None) is not None
+        return g is not None and (g.m.get("adapter") in SETUP_GAMES or game_kinds.ps2(g.m)) and getattr(self, "on_setup", None) is not None
 
     def setup_update_needed(self, g):
         st = self._setup(g.id) if self._setup_supported(g) else {}
@@ -53,7 +60,7 @@ class GameSetupNav:
             if section == "online":
                 return []
             busy = st.get("phase") == "installing"
-            label = "@setup.install_t5dr" if g.id == "t5dr" else "@setup.install_t4"
+            label = install_title(g.id)
             return [dict(kind="action", id="game_setup", label=label, verb="@setup.install",
                          value=self._setup_progress_text(st) if busy else "",
                          run=lambda: self.setup_begin(g), hint="@setup.install_hint",
@@ -479,7 +486,7 @@ class GameSetupNav:
         title, text, labels = "@setup.kicker", "", ["@cancel"]
         offer = st.get("offer") or {}
         if kind == "setup_existing":
-            title = "@setup.install_t5dr"
+            title = install_title(gid)
             text = i18n.message("t5.existing_prompt", folder=i18n.literal(self.setup_existing_root))
             labels = ["@t5.existing_use", "@t5.existing_new"]
         elif kind == "setup_loading":
@@ -494,7 +501,7 @@ class GameSetupNav:
                 labels = ["@close"]
         elif kind == "setup_install":
             space = self.setup_space or {}
-            title = "@setup.install_t5dr" if gid == "t5dr" else "@setup.install_t4"
+            title = install_title(gid)
             text = i18n.message("setup.install_text", name=name, version=i18n.literal(offer.get("version", "")),
                                 mb=self._mb(offer.get("size")), folder=i18n.literal(space.get("target", "")),
                                 need=self._gb(space.get("need")), free=self._gb(space.get("free")))

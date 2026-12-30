@@ -10,7 +10,7 @@ MAIN_LABELS = dict(ranked="@main_menu.ranked", quick="@main_menu.quick", lobby="
 
 class MainMenu:
     def has_main_menu(self, g=None):
-        return (g or self.game).m.get("adapter") in ("t4", "t5dr")
+        return (g or self.game).m.get("adapter") in ("t4", "t5dr", "ps2")
 
     def open_main_menu(self, g=None):
         g = g or self.game

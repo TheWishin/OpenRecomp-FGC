@@ -4,7 +4,7 @@ Actions: up down left right confirm back x social prev next play switchGame. The
 press goes through act(), so the whole launcher can be driven and checked without a window.
 Section and overlay mixins keep their input and view code together; Nav owns the shared state and dispatch.
 """
-from . import i18n, ui_sound
+from . import game_kinds, i18n, ps2_games, ui_sound
 from .community import DISCORD_URL
 from .nav_common import (
     DEVICE_LABEL, FRIENDLY_RESULT, GAP, GLYPHS, GRID_COLS, HOLD_SECONDS, OSK,
@@ -89,6 +89,7 @@ class Nav(ProgressNav, GameSetupNav, Shelf, Hub, MainMenu, Sections, BuildPage, 
         self.confirm_kind = "exit"
         self.drawer_focus = 0
         self.grid_focus = 0
+        self.team_lead = ""
         self.show_results = False
         self.picker = None
         self.native_picker = bool(native_picker)    # the app can open the Windows Explorer dialog
@@ -275,7 +276,7 @@ class Nav(ProgressNav, GameSetupNav, Shelf, Hub, MainMenu, Sections, BuildPage, 
         return self._hub(a)
 
     def _return_game(self):
-        game = next((g for g in self.games if g.m.get("adapter") == "t4" and g.a.running()), None)
+        game = next((g for g in self.games if game_kinds.return_chord(g.m) and g.a.running()), None)
         if game is None or self._dry("@dry_stop"):
             return
         online = game.a.online_state().get("phase") == "playing"
@@ -432,6 +433,9 @@ class Nav(ProgressNav, GameSetupNav, Shelf, Hub, MainMenu, Sections, BuildPage, 
         if (v["progressCard"]["show"] or not self.overlay and self.build_progress_elsewhere()) and self.device == "kb":
             v["prompts"] = v["prompts"] + [self.prompt("progress", "@progress.show")]
         v["gameTheme"] = self.game.m.get("adapter", "") if self.game and self.screen == "hub" else ""
+        if v["gameTheme"] == "ps2":
+            v["gameTheme"] = self.game.id
+            v["landscape"] = ps2_games.landscapes()
         from .living_background import background_view
         background_game = self.game
         if self.screen == "start":

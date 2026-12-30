@@ -102,7 +102,7 @@ Item {
         Rectangle {
             id: band
             width: parent.width; height: Math.max(112, bandText.implicitHeight + 32); color: "#101114"; clip: true
-            Image { visible: !!page.o.art; source: page.o.art || ""; asynchronous: true; mipmap: true; fillMode: Image.PreserveAspectCrop; width: 420; height: 420; x: parent.width - 380; y: -60; opacity: 0.35 }
+            Image { visible: !!page.o.art || !!Theme.gameArtwork; source: page.o.art || Theme.gameArtwork; asynchronous: true; mipmap: true; fillMode: Image.PreserveAspectCrop; width: 420; height: 420; x: parent.width - 380; y: -60; opacity: 0.35 }
             Rectangle { width: 8; height: parent.height; color: page.acc }
             Column {
                 id: bandText; x: 36; width: parent.width - 72; anchors.verticalCenter: parent.verticalCenter; spacing: 2

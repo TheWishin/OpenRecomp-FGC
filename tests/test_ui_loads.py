@@ -1,6 +1,7 @@
 """The real QML scene with a fake game: every screen must load without one QML warning."""
 import os
 import sys
+import time
 import unittest
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
@@ -126,6 +127,14 @@ def spin(ms=40):
     loop = QEventLoop()
     QTimer.singleShot(ms, loop.quit)
     loop.exec()
+
+
+def until(ready, seconds=30):
+    """Wait for what loads in the background (pictures): a fixed pause is too short on a busy PC."""
+    end = time.monotonic() + seconds
+    while not ready() and time.monotonic() < end:
+        spin(10)
+    return bool(ready())
 
 
 def wait_pages(window):

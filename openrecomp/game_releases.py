@@ -1,7 +1,8 @@
-"""Install and update T5DR Online and T4 from their GitHub releases. No Qt; the launcher runs this on a worker.
+"""Install and update our games from their GitHub releases. No Qt; the launcher runs this on a worker.
 
-Only our programs are downloaded, never game data: T5DR Online's release zip (TheWishin/T5DROnline) and T4's
-(TheWishin/Tekken4Recomp, whose zip is the launcher bundle with the T4 source in `T4/`). The rules are T5DR's own
+Only our programs are downloaded, never game data: T5DR Online's release zip (TheWishin/T5DROnline), T4's
+(TheWishin/Tekken4Recomp, whose zip is the launcher bundle with the T4 source in `T4/`) and the two PS2 games'
+(TheWishin/tekken5rollback, TheWishin/TekkenTagRollback: the same zip a player can use without this launcher). The rules are T5DR's own
 updater's (launcher/updater.py): https only, the API of that repository and its release files on github.com or
 GitHub's storage for that repository's ID; SHA256SUMS must name the zip and agree with GitHub's digest; T5DR's
 release signature (SHA256SUMS.sig, Ed25519) is required when its public key is known; every path in the zip is
@@ -83,6 +84,28 @@ class Source:
     asset_pattern: str = ""          # when the release has no `asset`: the one zip whose name matches this
     sig_format: str = "t5dr-release-sig/1"
     beta: bool = False               # no stable release yet: its published pre-releases are offered to everyone
+    keep_inside: tuple = ()          # the player's own files inside folders an update exchanges: carried over
+    code: tuple = ()                 # top-level folders the built game is made with: a change asks for a new build
+    named: bool = False              # release.json names the game and version: both must be the offer's
+
+
+def _ps2(game, title, repository, repository_id, name, folder):
+    """The two PS2 games come out of one project: the same zip layout, signature and player files (their INTERFACES).
+    Their releases are signed with the key that signs Tekken 4's (key id 6c690283a70408ad, docs/RELEASE_KEYS.md); the
+    statement has its own head line, so no signature of one project fits the other."""
+    return Source(
+        id=game, title=title, repository=repository, repository_id=repository_id,
+        asset=name + "-v{version}-Windows-x64.zip", top=name + "-v{version}", folder=folder,
+        sums=("SHA256SUMS",), signature="SHA256SUMS.sig", sig_format="ps2-rollback-release-sig/1",
+        statement="ps2-rollback-release-signature-v1",
+        keys=("19f5844ad99435605c4fc6585dbb87a5e620b672c81537830878ed3f2da4a79f",),
+        # game/ the built game, save/ memory cards and controls.ini, logs/ with the run lock, .ps2-update its own
+        # updater's work folder
+        protected=("game", "save", "logs", "settings.json", ".ps2-update", MARKER),
+        keep_inside=("launcher/settings.json",), code=("bin", "data", "engine", "games", "toolchain", "tools"),
+        build_bytes=1_100_000_000, named=True, beta=True,      # its build asks for 1 GB free
+        markers=("tools/player/build_game.py", "bin/runtime/ps2play.exe", "python/python.exe", "launcher/ps2core.py",
+                 "lobby/ps2lobby/__init__.py", "games/" + game + "/profile.json", "release.json"))
 
 
 SOURCES = {
@@ -113,6 +136,10 @@ SOURCES = {
         # bundle is also taken.
         asset_pattern=r"(?i)(?:openrecomp|tekken4|t4)[-_.a-z0-9]*\.zip",
         beta=True),
+    "t5ps2": _ps2("t5ps2", "Tekken 5 Rollback", "TheWishin/tekken5rollback", "1517115431", "Tekken5-Rollback",
+                  "Tekken5Rollback"),
+    "tag1": _ps2("tag1", "Tekken Tag Rollback", "TheWishin/TekkenTagRollback", "1517115078", "TekkenTag-Rollback",
+                 "TekkenTagRollback"),
 }
 
 
@@ -652,7 +679,9 @@ def unpack(src, zip_path, dest, offer, progress=None, cancel=None):
     need = launcher_too_old(dict(min_launcher=str(info.get("min_launcher") or "")), own_launcher_version())
     if need:
         raise ReleaseError("@setup.needs_launcher", need)
-    if src.id == "t5dr":
+    if src.named and info.get("game") != src.id:
+        raise ReleaseError("@setup.err_zip", "release.json names another game")
+    if src.id == "t5dr" or src.named:
         info = _read_json(os.path.join(root, "release.json"))
         if not info or info.get("version") != offer["version"]:
             raise ReleaseError("@setup.err_zip", "release.json names another version")
@@ -672,7 +701,16 @@ def _write_json(path, data):
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1)
-    os.replace(tmp, path)
+    # Windows refuses to replace a file that somebody reads at this moment (our own pages look at the marker all the
+    # time, a virus scanner at every new file): wait for the reader, 2 s at most.
+    for left in range(40, -1, -1):
+        try:
+            return os.replace(tmp, path)
+        except PermissionError:
+            if not left:
+                _remove(tmp)
+                raise
+            time.sleep(.05)
 
 
 # ------------------------------------------------------------------------------------------------ installs
@@ -680,8 +718,11 @@ def installed_version(game, root):
     """The version of an install: T5DR's release.json, our marker, or an unmarked T4 release folder."""
     if not root:
         return ""
-    if game == "t5dr":
+    named = SOURCES[game].named if game in SOURCES else False
+    if game == "t5dr" or named:
         info = _read_json(os.path.join(root, "release.json"))
+        if named and info and info.get("game") != game:
+            return ""
         if info and version_key(info.get("version")):
             return str(info["version"])
     marker = _read_json(os.path.join(root, MARKER))
@@ -718,6 +759,21 @@ def managed(game, root):
 def rebuild_required(game, root):
     marker = _read_json(os.path.join(root, MARKER)) if root else None
     return bool(marker and marker.get("game") == game and marker.get("rebuild_required"))
+
+
+def ps2_rebuild_required(game, root):
+    """An update changed what the built game is made with and nobody built since. The games' own launcher builds in
+    the same folder and knows nothing of our marker: a build id file written after the update answers it too."""
+    marker = _read_json(os.path.join(root, MARKER)) if root else None
+    return bool(marker and marker.get("game") == game and marker.get("rebuild_required")
+                and marker.get("built_before") == _build_stamp(root))
+
+
+def _build_stamp(root):
+    try:
+        return os.stat(os.path.join(root, "game", "build_id.txt")).st_mtime_ns
+    except OSError:
+        return 0
 
 
 def clear_rebuild(game, root):
@@ -1111,6 +1167,21 @@ def _keep_t4_launcher_settings(root):
             _remove(tmp)
 
 
+def _keep_inside(src, root, new):
+    """The player's own files inside a folder the update exchanges (the PS2 games' launcher/settings.json, where their
+    own launcher keeps its settings): a copy goes into the new folder before the exchange."""
+    for name in src.keep_inside:
+        old, target = os.path.join(root, *name.split("/")), os.path.join(new, *name.split("/"))
+        try:
+            info = os.lstat(old)
+        except OSError:
+            continue
+        if (not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                or info.st_size > 1_000_000 or not os.path.isdir(os.path.dirname(target))):
+            continue
+        shutil.copy2(old, target)
+
+
 def update_in_place(game, offer, root, *, opener=None, progress=None, cancel=None, keys=None, reinstall=False):
     """Download, verify and exchange the program files of root. Returns dict(version, rebuild: True/False/None)."""
     src = SOURCES[game]
@@ -1144,12 +1215,16 @@ def update_in_place(game, offer, root, *, opener=None, progress=None, cancel=Non
         names = os.listdir(new)
         entries = tree_entries(new)
         before_code = t5dr_build_code(root) if game == "t5dr" else None
-        old_digest = tree_digest(root, [n for n in names if os.path.exists(os.path.join(root, n))]) if game == "t4" else None
-        new_digest = tree_digest(new, names) if game == "t4" else None
+        built_from = names if game == "t4" else [n for n in src.code if os.path.isdir(os.path.join(new, n))]
+        old_digest = new_digest = None
+        if built_from:
+            old_digest = tree_digest(root, [n for n in built_from if os.path.exists(os.path.join(root, n))])
+            new_digest = tree_digest(new, built_from)
         if cancel is not None and cancel.is_set():
             raise ReleaseError("@setup.cancelled")      # last moment to stop: nothing of root has moved yet
         if game == "t4":
             _keep_t4_launcher_settings(root)
+        _keep_inside(src, root, new)
         if progress:
             progress("swap", 0, 0)
         backup = os.path.join(stage, "backup")
@@ -1174,15 +1249,20 @@ def update_in_place(game, offer, root, *, opener=None, progress=None, cancel=Non
         marker = _read_json(os.path.join(root, MARKER)) or dict(game=game)
         marker.update(game=game, version=offer["version"], tag=offer["tag"], sha256=offer["zip"].get("sha256"),
                       prerelease=bool(offer.get("prerelease")))
-        _write_json(os.path.join(root, MARKER), marker)
         if game == "t5dr":
             info = _read_json(os.path.join(root, "release.json")) or {}
             rebuild = None if not (before_code and info.get("code_id")) else before_code != info["code_id"]
         else:
             rebuild = old_digest != new_digest
             if rebuild:
-                marker["rebuild_required"] = True     # T4 has no build stamp to compare: until the next build
-                _write_json(os.path.join(root, MARKER), marker)
+                marker["rebuild_required"] = True     # no build stamp to compare: until the next build
+                if src.code:
+                    marker["built_before"] = _build_stamp(root)
+        try:
+            _write_json(os.path.join(root, MARKER), marker)
+        except OSError as e:
+            # The new version is in: never "nothing was changed". The caller starts the build it needs.
+            logging.getLogger(__name__).warning("%s: %s", MARKER, e)
         return dict(version=offer["version"], rebuild=rebuild, restart=game == "t5dr")
     finally:
         if not keep:

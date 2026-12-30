@@ -1252,8 +1252,8 @@ class OnlineLayout:
                     lines.append(self._trow(items, fi, main, extra, cells, dim))
             return lines
         if family == "join_room:":
-            cols = [("@online_hierarchy.room_name", 0.34), ("@online_hierarchy.players", 0.16),
-                    ("@online_hierarchy.format", 0.20), ("@online_hierarchy.lock", 0.17), ("@online_hierarchy.ping", 0.13)]
+            cols = [("@online_hierarchy.room_name", 0.24), ("@online_hierarchy.players", 0.19),
+                    ("@online_hierarchy.format", 0.25), ("@online_hierarchy.lock", 0.18), ("@online_hierarchy.ping", 0.14)]
             lines.append(dict(kind="thead", cols=[dict(label=c, w=w) for c, w in cols]))
             for main, extra in block:
                 r = rooms.get((items[main].get("id") or "").partition(":")[2], {})

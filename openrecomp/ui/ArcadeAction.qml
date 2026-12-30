@@ -33,7 +33,7 @@ Rectangle {
         x: action.icon ? 46 : action.glyph.text ? buttonGlyph.x + buttonGlyph.width + 8 : 12; width: parent.width - x - 12
         anchors.verticalCenter: parent.verticalCenter
         height: parent.height - (action.compact ? 4 : 12); verticalAlignment: Text.AlignVCenter
-        textFormat: Text.PlainText; text: action.label; elide: Text.ElideRight
+        textFormat: Text.PlainText; text: action.label; elide: Text.ElideRight; fontSizeMode: Text.HorizontalFit; minimumPixelSize: Theme.onlinePx(11)
         color: action.ink; font.family: action.root.sans; font.weight: Font.DemiBold; font.pixelSize: action.compact ? Theme.onlinePx(14) : Theme.px(20)
     }
     HoverHandler { id: hover; enabled: !action.b.disabled }

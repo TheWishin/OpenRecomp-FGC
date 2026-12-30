@@ -1,6 +1,7 @@
 // OpenRecomp-FGC Setup and Uninstall (MIT). One source, two programs (tools/make_installer.py builds both):
-//   Setup:     this program with an RCDATA resource "PAYLOAD" (the launcher's files, see make_installer.py).
-//   Uninstall: the same program without it; Setup writes it into the install folder.
+//   Setup:     this program with the launcher's files in an ordinary zip archive behind it (zip.h) and a small
+//              resource "SETUP" that names the SHA-256 of the archive's file list (see make_installer.py).
+//   Uninstall: the same program without both; Setup writes it into the install folder.
 // Per-user only: files go to a folder the player can write to (default %LOCALAPPDATA%\Programs\OpenRecomp),
 // shortcuts to the player's Start menu / desktop, the Apps & Features entry to HKEY_CURRENT_USER. No
 // administrator rights, no service, no driver, no packer, nothing downloaded. Player data is never in the
@@ -12,6 +13,9 @@
 // A full Setup (bundled games) also takes  /games=t5dr,t4  /nogames  (default: every game it carries).
 // Exit codes: 0 done, 1 cancelled, 2 failed, 3 OpenRecomp-FGC still running (silent mode),
 //             4 the launcher is installed but a bundled game is not (silent mode; the log says why).
+// Tests only (environment, tests/test_installer_run.py): OPENRECOMP_SETUP_TEST_ROOT=<folder> puts the shortcut
+// folders there and the registry entries under Software\OpenRecomp-FGC-SetupTest; _TEST_FREE, _TEST_ROOM,
+// _TEST_CANCEL_AT and _TEST_FAIL_AT play a small or full disk, a cancel and a file that cannot be placed.
 #ifndef UNICODE
 #define UNICODE
 #endif
@@ -28,7 +32,6 @@
 #include <commctrl.h>
 #include <tlhelp32.h>
 #include <bcrypt.h>
-#include <compressapi.h>
 #include <string>
 #include <vector>
 #include <set>
@@ -36,13 +39,13 @@
 #include <cstdio>
 #include <cstdint>
 #include <cwchar>
+#include "zip.h"
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "propsys.lib")
 #pragma comment(lib, "bcrypt.lib")
-#pragma comment(lib, "cabinet.lib")
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
@@ -442,7 +445,16 @@ static bool under(const std::wstring &path, const std::wstring &folder) {
     return p == f || (p.size() > f.size() && p.compare(0, f.size(), f) == 0 && (p[f.size()] == L'\\' || f.back() == L'\\'));
 }
 
+static std::wstring env(const wchar_t *name) {
+    wchar_t buf[32768];
+    DWORD n = GetEnvironmentVariableW(name, buf, 32768);
+    return n && n < 32768 ? std::wstring(buf) : L"";
+}
+
 static std::wstring known_folder(REFKNOWNFOLDERID id) {
+    std::wstring root = env(L"OPENRECOMP_SETUP_TEST_ROOT");
+    if (!root.empty()) return join(root, id == FOLDERID_Programs ? L"start menu" : id == FOLDERID_Desktop ? L"desktop"
+                                         : id == FOLDERID_UserProgramFiles ? L"programs" : L"local");
     PWSTR p = nullptr;
     std::wstring r;
     if (SUCCEEDED(SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, nullptr, &p))) r = p;
@@ -450,10 +462,12 @@ static std::wstring known_folder(REFKNOWNFOLDERID id) {
     return r;
 }
 
-static std::wstring env(const wchar_t *name) {
-    wchar_t buf[32768];
-    DWORD n = GetEnvironmentVariableW(name, buf, 32768);
-    return n && n < 32768 ? std::wstring(buf) : L"";
+static std::wstring reg_key(const wchar_t *key) {
+    return (env(L"OPENRECOMP_SETUP_TEST_ROOT").empty() ? L"" : L"Software\\OpenRecomp-FGC-SetupTest\\") + std::wstring(key);
+}
+
+static uint64_t test_number(const wchar_t *name) {      // 0: not set
+    return _wcstoui64(env(name).c_str(), nullptr, 10);
 }
 
 static std::wstring user_home() {   // OpenRecomp-FGC's own settings (openrecomp/manifest.py user_dir)
@@ -486,6 +500,7 @@ static std::wstring last_error_text(DWORD code) {
 }
 
 static unsigned long long free_bytes(std::wstring p) {
+    if (uint64_t free = test_number(L"OPENRECOMP_SETUP_TEST_FREE")) return free;
     while (!p.empty() && !is_dir(p)) {
         size_t slash = p.find_last_of(L'\\');
         if (slash == std::wstring::npos) return 0;
@@ -504,12 +519,16 @@ static int message(UINT flags, const std::wstring &text, HWND owner = nullptr) {
 }
 
 // ------------------------------------------------------------------------------------------------ the payload
+// The archive behind the program: first LIST_NAME (name=, version=, files=, then "<sha256>  <path>" per file), then
+// exactly those files in that order. The program's own resource SETUP holds the SHA-256 of that list, so a program
+// that was cut off or an archive that was changed is found before anything is unpacked.
+static const char *LIST_NAME = "OpenRecomp-Setup.txt";
+
 struct Entry {
     std::wstring path;          // relative, '\\' separated
-    uint64_t size = 0, stored = 0;
-    uint32_t method = 0;        // 0 stored, COMPRESS_ALGORITHM_XPRESS_HUFF, COMPRESS_ALGORITHM_LZMS
+    uint64_t size = 0;
     uint8_t sha256[32] = {};
-    const uint8_t *data = nullptr;
+    zip::File file;
 };
 
 struct Payload {
@@ -534,89 +553,91 @@ static bool safe_relative(const std::wstring &p) {
     return true;
 }
 
+static bool sha256(const uint8_t *data, size_t n, uint8_t out[32]) {
+    return BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, (PUCHAR)data, (ULONG)n, out, 32) == 0;
+}
+
+static std::string hex(const uint8_t digest[32]) {
+    std::string s;
+    for (int i = 0; i < 32; i++) { s += "0123456789abcdef"[digest[i] >> 4]; s += "0123456789abcdef"[digest[i] & 15]; }
+    return s;
+}
+
+static bool is_setup() { return FindResourceW(nullptr, L"SETUP", RT_RCDATA) != nullptr; }
+
+// The program's own file, mapped read only until it ends.
+static const uint8_t *map_self(uint64_t &size) {
+    HANDLE f = CreateFileW(self_path().c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    LARGE_INTEGER n;
+    if (f == INVALID_HANDLE_VALUE || !GetFileSizeEx(f, &n)) return nullptr;
+    HANDLE m = CreateFileMappingW(f, nullptr, PAGE_READONLY, 0, 0, nullptr);
+    size = (uint64_t)n.QuadPart;
+    return m ? (const uint8_t *)MapViewOfFile(m, FILE_MAP_READ, 0, 0, 0) : nullptr;
+}
+
 static Payload read_payload() {
     Payload p;
-    HRSRC res = FindResourceW(nullptr, L"PAYLOAD", RT_RCDATA);
-    if (!res) return p;
-    HGLOBAL h = LoadResource(nullptr, res);
-    DWORD size = SizeofResource(nullptr, res);
-    const uint8_t *b = h ? (const uint8_t *)LockResource(h) : nullptr;
-    if (!b || size < 16 || memcmp(b, "ORSETUP1", 8) != 0) return p;
-    const uint8_t *end = b + size, *q = b + 8;
-    auto need = [&](size_t n) { return (size_t)(end - q) >= n; };
-    uint32_t header = 0;
-    memcpy(&header, q, 4);
-    q += 4;
-    if (!need(header)) return p;
-    std::string text((const char *)q, header);
-    q += header;
-    uint32_t count = 0;
-    size_t pos = 0;
+    HRSRC res = FindResourceW(nullptr, L"SETUP", RT_RCDATA);
+    HGLOBAL h = res ? LoadResource(nullptr, res) : nullptr;
+    const char *want = h ? (const char *)LockResource(h) : nullptr;
+    if (!want || SizeofResource(nullptr, res) < 64) return p;
+    uint64_t size = 0;
+    const uint8_t *file = map_self(size);
+    std::vector<zip::File> files;
+    std::vector<uint8_t> list;
+    uint8_t digest[32];
+    if (!file || !zip::list(file, size, files) || files[0].name != LIST_NAME || files[0].size > (32u << 20)
+        || !zip::unpack(files[0], list) || !sha256(list.data(), list.size(), digest) || hex(digest) != std::string(want, 64)) {
+        logf(L"no archive or a damaged file list behind this program (%llu bytes)", (unsigned long long)size);
+        return p;
+    }
+    std::string text(list.begin(), list.end());
+    size_t pos = 0, count = 0, next = 1;
     while (pos < text.size()) {
         size_t nl = text.find('\n', pos);
         std::string line = text.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
         pos = nl == std::string::npos ? text.size() : nl + 1;
-        size_t eq = line.find('=');
-        if (eq == std::string::npos) continue;
-        std::string k = line.substr(0, eq), v = line.substr(eq + 1);
-        if (k == "version") p.version = utf8_to_wide(v);
-        else if (k == "name") p.name = utf8_to_wide(v);
-        else if (k == "files") count = (uint32_t)strtoul(v.c_str(), nullptr, 10);
-    }
-    if (p.version.empty() || count == 0 || count > 100000) return p;
-    for (uint32_t i = 0; i < count; i++) {
+        if (line.empty() || line[0] == '#') continue;
+        if (line.size() < 67 || line.compare(64, 2, "  ") != 0) {
+            size_t eq = line.find('=');
+            std::string k = line.substr(0, eq), v = eq == std::string::npos ? "" : line.substr(eq + 1);
+            if (k == "version") p.version = utf8_to_wide(v);
+            else if (k == "name") p.name = utf8_to_wide(v);
+            else if (k == "files") count = strtoul(v.c_str(), nullptr, 10);
+            continue;
+        }
         Entry e;
-        uint32_t len = 0;
-        if (!need(4)) return p;
-        memcpy(&len, q, 4);
-        q += 4;
-        if (len == 0 || len > 1000 || !need(len + 8 + 8 + 4 + 32)) return p;
-        e.path = utf8_to_wide(std::string((const char *)q, len));
+        if (next >= files.size() || files[next].name != line.substr(66)) return p;
+        e.file = files[next++];
+        e.size = e.file.size;
+        e.path = utf8_to_wide(e.file.name);
         std::replace(e.path.begin(), e.path.end(), L'/', L'\\');
-        q += len;
-        memcpy(&e.size, q, 8); q += 8;
-        memcpy(&e.stored, q, 8); q += 8;
-        memcpy(&e.method, q, 4); q += 4;
-        memcpy(e.sha256, q, 32); q += 32;
-        if (!safe_relative(e.path) || !need((size_t)e.stored) || e.size > (1ull << 32)
-            || (e.method == 0 && e.stored != e.size)
-            || (e.method != 0 && e.method != COMPRESS_ALGORITHM_XPRESS_HUFF && e.method != COMPRESS_ALGORITHM_LZMS))
-            return p;
-        e.data = q;
-        q += e.stored;
+        if (!safe_relative(e.path)) return p;
+        for (int i = 0; i < 32; i++) e.sha256[i] = (uint8_t)strtoul(line.substr((size_t)i * 2, 2).c_str(), nullptr, 16);
         p.unpacked += e.size;
         p.entries.push_back(e);
     }
-    p.ok = q == end;
+    p.ok = !p.version.empty() && !p.entries.empty() && count == p.entries.size() && next == files.size();
     return p;
-}
-
-static bool sha256(const uint8_t *data, size_t n, uint8_t out[32]) {
-    return BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, (PUCHAR)data, (ULONG)n, out, 32) == 0;
 }
 
 // The bytes of one entry, checked against its SHA-256. Empty with ok=false when the file is damaged.
 static std::vector<uint8_t> unpack_entry(const Entry &e, bool &ok) {
     std::vector<uint8_t> out;
-    ok = false;
-    if (e.method == 0) {
-        out.assign(e.data, e.data + e.size);
-    } else {
-        DECOMPRESSOR_HANDLE d = nullptr;
-        if (!CreateDecompressor(e.method, nullptr, &d)) return out;
-        out.resize((size_t)e.size);
-        SIZE_T got = 0;
-        BOOL fine = Decompress(d, e.data, (SIZE_T)e.stored, out.empty() ? nullptr : out.data(), (SIZE_T)e.size, &got);
-        CloseDecompressor(d);
-        if (!fine || got != e.size) { out.clear(); return out; }
-    }
     uint8_t digest[32];
-    if (!sha256(out.data(), out.size(), digest) || memcmp(digest, e.sha256, 32) != 0) { out.clear(); return out; }
-    ok = true;
+    ok = zip::unpack(e.file, out) && sha256(out.data(), out.size(), digest) && memcmp(digest, e.sha256, 32) == 0;
+    if (!ok) {
+        logf(L"damaged: %s", e.path.c_str());
+        out.clear();
+    }
     return out;
 }
 
 static bool write_file(const std::wstring &path, const uint8_t *data, size_t n) {
+    static const uint64_t room = test_number(L"OPENRECOMP_SETUP_TEST_ROOM");      // tests: the disk is full after this
+    static uint64_t written = 0;
+    written += n;
+    if (room && written > room) { SetLastError(ERROR_DISK_FULL); return false; }
     HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE) return false;
     size_t done = 0;
@@ -922,6 +943,24 @@ static void remove_tree(const std::wstring &dir) {   // only our own staging fol
     RemoveDirectoryW(dir.c_str());
 }
 
+// Staging folders of a Setup that was ended from outside (power cut, task manager): the finished install has every
+// file, so they go. One whose Setup still runs stays.
+static void remove_stale_stages(const std::wstring &folder) {
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(join(folder, L".setup-*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        std::wstring id = std::wstring(fd.cFileName).substr(7);
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+            || id.empty() || id.size() > 10 || id.find_first_not_of(L"0123456789") != std::wstring::npos) continue;
+        HANDLE p = OpenProcess(SYNCHRONIZE, FALSE, wcstoul(id.c_str(), nullptr, 10));
+        bool runs = p && WaitForSingleObject(p, 0) == WAIT_TIMEOUT;
+        if (p) CloseHandle(p);
+        if (!runs) remove_tree(join(folder, fd.cFileName));
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
 static bool move_with_retry(const std::wstring &from, const std::wstring &to) {
     for (int i = 0; i < 40; i++) {     // antivirus and the search indexer hold new files for a moment
         DWORD a = GetFileAttributesW(to.c_str());
@@ -958,7 +997,9 @@ static std::wstring install(const Payload &payload, const Options &o, Progress &
     uint64_t done = 0, total = 0;
     for (auto *e : todo) total += e->size;
     pr.step(T_EXTRACTING, 0);
+    uint64_t cancel_at = test_number(L"OPENRECOMP_SETUP_TEST_CANCEL_AT"), files = 0;    // tests: at the n-th file
     for (auto *e : todo) {
+        if (cancel_at && ++files == cancel_at) pr.cancel = 1;
         if (pr.cancel) { remove_tree(stage); return L"cancel"; }
         bool ok = false;
         std::vector<uint8_t> bytes = unpack_entry(*e, ok);
@@ -967,6 +1008,7 @@ static std::wstring install(const Payload &payload, const Options &o, Progress &
         size_t slash = target.find_last_of(L'\\');
         if (!make_dirs(target.substr(0, slash)) || !write_file(target, bytes.data(), bytes.size())) {
             DWORD err = GetLastError();
+            logf(L"could not unpack %s: %s", e->path.c_str(), last_error_text(err).c_str());
             remove_tree(stage);
             return T(T_FAILED, last_error_text(err));
         }
@@ -1059,7 +1101,7 @@ static std::wstring install(const Payload &payload, const Options &o, Progress &
         }
     }
     HKEY k;
-    if (RegCreateKeyExW(HKEY_CURRENT_USER, UNINSTALL_KEY, 0, nullptr, 0, KEY_WRITE, nullptr, &k, nullptr) == ERROR_SUCCESS) {
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, reg_key(UNINSTALL_KEY).c_str(), 0, nullptr, 0, KEY_WRITE, nullptr, &k, nullptr) == ERROR_SUCCESS) {
         std::wstring un = join(folder, UNINSTALL_EXE);
         set_string(k, L"DisplayName", APP_NAME);
         set_string(k, L"DisplayVersion", payload.version);
@@ -1073,7 +1115,7 @@ static std::wstring install(const Payload &payload, const Options &o, Progress &
         set_dword(k, L"EstimatedSize", (DWORD)(payload.unpacked / 1024));
         RegCloseKey(k);
     }
-    if (RegCreateKeyExW(HKEY_CURRENT_USER, OWN_KEY, 0, nullptr, 0, KEY_WRITE, nullptr, &k, nullptr) == ERROR_SUCCESS) {
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, reg_key(OWN_KEY).c_str(), 0, nullptr, 0, KEY_WRITE, nullptr, &k, nullptr) == ERROR_SUCCESS) {
         set_string(k, L"InstallLocation", folder);
         set_string(k, L"Version", payload.version);
         RegCloseKey(k);
@@ -1085,6 +1127,7 @@ static std::wstring install(const Payload &payload, const Options &o, Progress &
     g_games_failed = false;
     if (!o.games.empty() && is_dir(join(stage, GAMES_DIR))) install_games(folder, stage, o, pr);
     remove_tree(stage);
+    remove_stale_stages(folder);
     pr.step(updated ? T_UPDATED : T_DONE, 100);
     logf(L"done: %zu files", rec.files.size());
     return L"";
@@ -1103,7 +1146,7 @@ static void start_launcher(const std::wstring &folder) {
 
 // The registered install, when its folder still has our record.
 static std::wstring registered_folder() {
-    std::wstring f = get_string(HKEY_CURRENT_USER, OWN_KEY, L"InstallLocation");
+    std::wstring f = get_string(HKEY_CURRENT_USER, reg_key(OWN_KEY).c_str(), L"InstallLocation");
     Record r;
     return !f.empty() && read_record(f, r) ? f : L"";
 }
@@ -1202,10 +1245,10 @@ static int uninstall(const std::wstring &folder, int settings_choice /* -1 ask, 
     for (auto &dir : {known_folder(FOLDERID_Programs), known_folder(FOLDERID_Desktop)})
         if (!dir.empty()) remove_link_into(join(dir, LINK_NAME), folder);
     // Only this folder's entries: a second copy's uninstaller never takes the Apps entry of the registered one.
-    if (lower(get_string(HKEY_CURRENT_USER, UNINSTALL_KEY, L"InstallLocation")) == lower(folder))
-        RegDeleteTreeW(HKEY_CURRENT_USER, UNINSTALL_KEY);
-    if (lower(get_string(HKEY_CURRENT_USER, OWN_KEY, L"InstallLocation")) == lower(folder))
-        RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\OpenRecomp-FGC");
+    if (lower(get_string(HKEY_CURRENT_USER, reg_key(UNINSTALL_KEY).c_str(), L"InstallLocation")) == lower(folder))
+        RegDeleteTreeW(HKEY_CURRENT_USER, reg_key(UNINSTALL_KEY).c_str());
+    if (lower(get_string(HKEY_CURRENT_USER, reg_key(OWN_KEY).c_str(), L"InstallLocation")) == lower(folder))
+        RegDeleteTreeW(HKEY_CURRENT_USER, reg_key(L"Software\\OpenRecomp-FGC").c_str());
     std::wstring home = user_home();
     if (is_dir(home)) {
         bool remove = settings_choice == 1;
@@ -1338,6 +1381,7 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_CREATE: {
         g.wnd = h;
+        g.pr.window = h;            // the worker's progress and status texts come here
         NONCLIENTMETRICSW nm = {sizeof(nm)};
         SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(nm), &nm, 0);
         nm.lfMessageFont.lfHeight = -S(12);
@@ -1511,7 +1555,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     int code = 2;
     Payload payload = read_payload();
-    if (!payload.entries.empty() || FindResourceW(nullptr, L"PAYLOAD", RT_RCDATA)) {
+    if (is_setup()) {
         // ---------------- Setup
         if (!payload.ok) {
             message(MB_ICONERROR, T(T_DAMAGED));
@@ -1544,7 +1588,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                         Progress pr;
                         bool updated = false;
                         std::wstring result = install(payload, o, pr, updated);
-                        if (!result.empty()) { message(MB_ICONERROR, result); code = 2; }
+                        if (result == L"cancel") code = 1;
+                        else if (!result.empty()) { message(MB_ICONERROR, result); code = 2; }
                         else { code = g_games_failed ? 4 : 0; if (o.start) start_launcher(o.folder); }
                     }
                 }

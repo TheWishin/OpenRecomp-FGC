@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 760" width="640" height="760">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#2c1b28"/>
+      <stop offset=".55" stop-color="#a63f27"/>
+      <stop offset="1" stop-color="#241823"/>
+    </linearGradient>
+    <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#fff0b7"/>
+      <stop offset=".55" stop-color="#ffc24b"/>
+      <stop offset="1" stop-color="#f47726"/>
+    </linearGradient>
+    <clipPath id="window">
+      <path d="M48 176 224 0H640V570L450 760H0V224Z"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#window)">
+    <path fill="url(#sky)" d="M0 0H640V760H0Z"/>
+    <g fill="none" stroke="#fdb454">
+      <circle cx="362" cy="314" r="292" stroke-opacity=".19"/>
+      <circle cx="362" cy="314" r="250" stroke-opacity=".35"/>
+      <circle cx="362" cy="314" r="226" stroke-opacity=".72"/>
+    </g>
+    <circle cx="362" cy="314" r="210" fill="url(#sun)"/>
+    <path fill="#ffc971" d="m119 140 3-10 3 10 10 3-10 3-3 11-3-11-11-3zm422-73 2-7 2 7 7 2-7 2-2 7-2-7-7-2zM81 279l2-6 2 6 6 2-6 2-2 6-2-6-6-2Z"/>
+    <path fill="#ffe696" d="m0 230 300-15-65 12H0zm420 22 220-21v12zm31 20 189-10v8zM0 311l274-31-64 14z"/>
+    <path fill="#d95825" d="m0 318 325 8L0 334zm640-7-200 9 200-2zm0 14-148 8 148 1z"/>
+    <path fill="#642732" d="m0 435 98-67 52 21 36-28 37 33 70-4 136 3 47-31 22 8 53-49 18 5 71-75v509H0Z"/>
+    <path fill="#a03c2c" d="m640 251-59 108-30-38 18 5zm-89 70-58 86-23 4 28-41zM98 368l-18 30-80 37z"/>
+    <path fill="#392133" d="m0 561 115-86 69-42 60-59 37-52 28-10 57-84 25 63 25 16 34 60 52 54 138 85v254H0Z"/>
+    <path fill="#ef7430" d="m366 228-33 117-19-19-9 31-51 42 13-25-83 59 60-59 37-52 28-10z"/>
+    <path fill="#ffe48b" d="m366 228-27 66-16 31-14-13zm-57 84-42 62 8-29-31 29 37-52z"/>
+    <path fill="#6e2a32" d="m366 228 9 79 43 81-7-48 39 27-34-60-25-16zm-21 142-102 131 59-43z"/>
+    <path fill="#251d2d" d="m0 498 52 12 30-17 67 39 48-8 77 24 85-71 57-26 12-32 42 19 64-36 29 16 77-36v378H0Z"/>
+    <path fill="#be4c2d" d="m640 382-97 71 20-35zm-106 20-29 40-92 33 57-37zM428 419l-14 22-55 36 57-26z"/>
+    <path fill="#14151f" d="m0 522 70 37 93-4 95 59 134-17 78-54 60-9 110-78v304H0Z"/>
+    <g fill="#fbb354">
+      <path d="m0 536 82-6-24 6zm323 52 147-9-32 8zm173-79 144-15v6zM34 629l273-12-51 10z"/>
+      <path d="m486 558 10-12-4 12zm16 21 15-8-9 10zm-251-47 6-15-1 14zm-90-60 21-11-15 12zm-39-31 8-12-2 10z"/>
+    </g>
+    <path fill="#0e1016" d="m0 606 210 54 99-18 101 9 230-87v196H0Z"/>
+  </g>
+</svg>

@@ -77,9 +77,9 @@ Item {
                     required property var modelData
                     required property int index
                     readonly property var b: modelData
-                    width: tableHeaders.dataWidth * [.25, .17, .11, .15, .15, .17][index]; height: tableHeaders.height
+                    width: tableHeaders.dataWidth * [.22, .17, .14, .13, .18, .16][index]; height: tableHeaders.height
                     color: "transparent"
-                    Text { objectName: "lobbyPlayerHeaderText"; width: parent.width - 4; anchors.verticalCenter: parent.verticalCenter; text: (parent.b.label || "") + (parent.b.active ? parent.b.descending ? " \u25be" : " \u25b4" : ""); textFormat: Text.PlainText; elide: Text.ElideRight; color: parent.b.active ? floor.accent : Theme.muted; font.family: floor.root.sans; font.pixelSize: Theme.onlinePx(14); Accessible.name: text }
+                    Text { objectName: "lobbyPlayerHeaderText"; width: parent.width - 4; anchors.verticalCenter: parent.verticalCenter; text: (parent.b.label || "") + (parent.b.active ? parent.b.descending ? " \u25be" : " \u25b4" : ""); textFormat: Text.PlainText; elide: Text.ElideRight; fontSizeMode: Text.HorizontalFit; minimumPixelSize: Theme.onlinePx(11); color: parent.b.active ? floor.accent : Theme.muted; font.family: floor.root.sans; font.pixelSize: Theme.onlinePx(14); Accessible.name: text }
                     TapHandler { id: headerTap; onTapped: floor.click(parent.b) }
                     Interaction { handler: headerTap; selected: !!b.focused; name: b.label || ""; onActivated: floor.click(b) }
                 }

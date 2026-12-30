@@ -4,8 +4,8 @@ only play in one launcher").
 The lobby lets one connection per account: the newer login wins and the older launcher is told "logged in from
 another place". So OpenRecomp looks for the other launchers itself and says so before anyone is logged out:
 
-    native     the game's own launcher (T5DR Online's Tk launcher, Tekken 4's Easy Launcher): a Python process whose
-               command line runs its script (t5dr_launcher.pyw / t4_launcher.pyw). Neither has a single-instance
+    native     the game's own launcher (T5DR Online's Tk launcher, Tekken 4's Easy Launcher, the PS2 games' launcher): a Python process whose
+               command line runs its script (SCRIPTS). None has a single-instance
                lock of its own; their command lines are the one sign they leave.
     window     another OpenRecomp window: every window holds one of SLOTS window locks while it runs.
     online     another OpenRecomp window is logged in to this game's lobby: it holds one of SLOTS online locks.
@@ -14,11 +14,15 @@ The locks are operating-system byte locks (as launch_guard): a closed or crashed
 files and no stale-lock guesses. The process look runs on a worker thread every EVERY seconds; others() only reads
 its last answer, so a redraw never waits for it. Off until enable() (the app's main); unit tests pass their own scan.
 """
+import json
 import os
 import tempfile
 import threading
 
-SCRIPTS = {"t5dr": ("t5dr_launcher.pyw",), "t4": ("t4_launcher.pyw",)}
+from .. import ps2_games
+
+SCRIPTS = {"t5dr": ("t5dr_launcher.pyw",), "t4": ("t4_launcher.pyw",),
+           "t5ps2": ("ps2_launcher.pyw",), "tag1": ("ps2_launcher.pyw",)}      # one program: its folder names the game
 SLOTS = 16
 EVERY = 3.0
 
@@ -115,8 +119,23 @@ def native_running(game, lines):
     for _pid, line in lines:
         low = str(line).replace("/", "\\").lower()
         if any(script in low for script in scripts):
-            return True
+            if game not in ps2_games.GAMES or _ps2_game(line) == game:
+                return True
     return False
+
+
+def _ps2_game(line):
+    """The game of a PS2 launcher's command line: the release file of the folder its script lies in ("" unknown)."""
+    before = str(line).replace("/", "\\").rpartition("\\launcher\\")[0]
+    folder = before[before.rfind(":") - 1:]
+    if folder[1:2] != ":":
+        return ""
+    try:
+        with open(os.path.join(folder, "release.json"), encoding="utf-8") as f:
+            info = json.load(f)
+    except (OSError, ValueError):
+        return ""
+    return str(info.get("game") or "") if isinstance(info, dict) else ""
 
 
 # ---------------------------------------------------------------- lock slots shared by OpenRecomp windows

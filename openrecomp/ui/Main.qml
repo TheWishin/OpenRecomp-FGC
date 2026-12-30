@@ -52,9 +52,9 @@ Window {
     readonly property real progressReserve: progressCard.show ? progressCardHeight + 8 : 0
     readonly property real promptHeight: Math.max(compactOnline ? 48 : 60, promptRow.implicitHeight + (compactOnline ? 8 : 12))
 
-    onVChanged: { Theme.textScale = v.textScale || 1; Theme.highContrast = !!v.highContrast; Theme.calm = v.colours !== "vivid"; Theme.gameKind = v.gameTheme || ""; Theme.reducedMotion = reducedMotion; if (v.toast) lastToast = v.toast }
+    onVChanged: { Theme.textScale = v.textScale || 1; Theme.highContrast = !!v.highContrast; Theme.calm = v.colours !== "vivid"; Theme.landscape = v.landscape !== false; Theme.gameKind = v.gameTheme || ""; Theme.reducedMotion = reducedMotion; if (v.toast) lastToast = v.toast }
     onReducedMotionChanged: Theme.reducedMotion = reducedMotion
-    Component.onCompleted: { Theme.textScale = v.textScale || 1; Theme.highContrast = !!v.highContrast; Theme.calm = v.colours !== "vivid"; Theme.gameKind = v.gameTheme || ""; Theme.reducedMotion = reducedMotion; lastToast = v.toast || "" }
+    Component.onCompleted: { Theme.textScale = v.textScale || 1; Theme.highContrast = !!v.highContrast; Theme.calm = v.colours !== "vivid"; Theme.landscape = v.landscape !== false; Theme.gameKind = v.gameTheme || ""; Theme.reducedMotion = reducedMotion; lastToast = v.toast || "" }
 
     function ok(a, i) { return (a && a[i]) || ({}) }
     function focusStage() { stage.forceActiveFocus() }
@@ -89,7 +89,9 @@ Window {
                     Row {
                         visible: win.v.screen === "hub" && !win.v.mainMenu.show; spacing: 12; anchors.verticalCenter: parent.verticalCenter
                         Rectangle { width: 10; height: 10; radius: 2; color: Theme.readableAccent(win.v.accent); anchors.verticalCenter: parent.verticalCenter }
-                        Text { textFormat: Text.PlainText; width: Math.min(implicitWidth, 250); elide: Text.ElideRight; text: win.v.gameShort; color: win.muted; font.family: win.sans; font.pixelSize: Theme.px(22)}
+                        Text { textFormat: Text.PlainText; objectName: "topGameName"; width: Math.min(topNameLine.implicitWidth, Math.max(120, topActions.x - topIdentity.x - (win.v.badge ? hubBadge.implicitWidth + 32 : 0) - 370)); fontSizeMode: Text.HorizontalFit; minimumPixelSize: Theme.px(16); elide: Text.ElideRight; text: win.v.gameShort; color: win.muted; font.family: win.sans; font.pixelSize: Theme.px(22)
+                            Text { id: topNameLine; visible: false; textFormat: Text.PlainText; text: win.v.gameShort; font.family: win.sans; font.pixelSize: Theme.px(22) }
+                        }
                         Rectangle {
                             visible: !!win.v.badge
                             anchors.verticalCenter: parent.verticalCenter
@@ -103,10 +105,11 @@ Window {
                     id: topActions
                     objectName: "topActions"
                     anchors.right: parent.right; anchors.rightMargin: 48; anchors.verticalCenter: parent.verticalCenter; spacing: 24
-                    Text { textFormat: Text.PlainText; visible: win.v.screen === "hub" && !win.v.mainMenu.show; width: implicitWidth; text: win.v.topline; color: win.muted; font.family: win.mono; font.pixelSize: Theme.px(19); anchors.verticalCenter: parent.verticalCenter }
+                    // the state in a word; a narrow bar keeps the game's name instead
+                    Text { objectName: "topLine"; textFormat: Text.PlainText; visible: win.v.screen === "hub" && !win.v.mainMenu.show && topNameLine.implicitWidth + (win.v.badge ? hubBadge.implicitWidth + 32 : 0) + implicitWidth + 24 + discordButton.width + 24 + quickAccessButton.width + 48 + 48 + 370 <= 1920; width: implicitWidth; text: win.v.topline; color: win.muted; font.family: win.mono; font.pixelSize: Theme.px(19); anchors.verticalCenter: parent.verticalCenter }
                     // the players' Discord (one server for every game: community.py); pads reach it in the drawer (social)
                     Rectangle {
-                        objectName: "discordButton"
+                        id: discordButton; objectName: "discordButton"
                         visible: !!win.v.discord && !win.v.mainMenu.show
                         anchors.verticalCenter: parent.verticalCenter
                         width: discordLabel.implicitWidth + 28; height: Math.max(Theme.target(44), discordLabel.implicitHeight + 16); radius: 4
@@ -116,7 +119,7 @@ Window {
                         Interaction { handler: discordTap; selected: false; onActivated: win.backend.press("discord") }
                     }
                     Row {
-                        objectName: "quickAccessButton"
+                        id: quickAccessButton; objectName: "quickAccessButton"
                         height: Theme.target(44)
                         spacing: 12; anchors.verticalCenter: parent.verticalCenter
                         Glyph { g: win.v.social; size: 32; anchors.verticalCenter: parent.verticalCenter }
@@ -278,17 +281,36 @@ Window {
                 Row {
                     id: promptRow
                     anchors.left: parent.left; anchors.right: parent.right; anchors.margins: 48; anchors.verticalCenter: parent.verticalCenter; spacing: 20
+                    // Equal columns while every label fits on one line in them. Otherwise each prompt gets the place its
+                    // own label needs, and only when all together are too long they wrap, between words.
+                    readonly property var columns: {
+                        var count = promptItems.count, made = promptItems.made, room = 1824 - Math.max(0, count - 1) * spacing, full = [], least = []
+                        for (var i = 0; i < count; ++i) {
+                            var item = promptItems.itemAt(i)
+                            full.push(item ? item.fullWidth : 0); least.push(item ? item.leastWidth : 0)
+                        }
+                        var sum = a => a.reduce((x, y) => x + y, 0)
+                        if (!count || Math.max.apply(null, full) <= room / count) return full.map(() => room / Math.max(1, count))
+                        if (sum(full) <= room) return full.map(w => w + (room - sum(full)) / count)
+                        if (sum(least) <= room) return full.map((w, n) => least[n] + (w - least[n]) * (room - sum(least)) / Math.max(1, sum(full) - sum(least)))
+                        return least.map(w => w * room / sum(least))
+                    }
                     Repeater {
+                        id: promptItems
+                        property int made: 0       // itemAt() alone does not tell a binding that its item is there now
+                        onItemAdded: ++made
                         model: win.v.prompts.length
                         Row {
                             objectName: "promptItem"
                             required property int index
                             readonly property var p: win.ok(win.v.prompts, index)
-                            width: (1824 - Math.max(0, win.v.prompts.length - 1) * 20) / Math.max(1, win.v.prompts.length)
+                            readonly property real fullWidth: promptGlyph.width + 13 + Math.ceil(promptLabel.lineWidth)
+                            readonly property real leastWidth: promptGlyph.width + 14 + Math.ceil(promptLabel.widestWord)
+                            width: promptRow.columns[index] || 1
                             height: Math.max(Theme.target(44), promptLabel.implicitHeight + 8)
                             spacing: 12
                             Glyph { id: promptGlyph; g: parent.p.g || ({}); size: 32; anchors.verticalCenter: parent.verticalCenter }
-                            Text { id: promptLabel; textFormat: Text.PlainText; objectName: "promptLabel"; width: parent.width - promptGlyph.width - 12; text: parent.p.label || ""; color: win.textC; font.family: win.sans; font.weight: Font.Medium; font.pixelSize: Theme.px(win.compactOnline ? 16 : 21); wrapMode: Text.Wrap; verticalAlignment: Text.AlignVCenter; anchors.verticalCenter: parent.verticalCenter }
+                            WholeWords { id: promptLabel; objectName: "promptLabel"; width: Math.max(1, parent.width - promptGlyph.width - 12); text: parent.p.label || ""; color: win.textC; font.family: win.sans; font.weight: Font.Medium; basePx: Theme.px(win.compactOnline ? 16 : 21); verticalAlignment: Text.AlignVCenter; anchors.verticalCenter: parent.verticalCenter }
                             TapHandler { id: uiTap2; onTapped: win.backend.press(parent.p.action) }
                             Interaction { handler: uiTap2; selected: false; onActivated: win.backend.press(parent.p.action) }
                         }

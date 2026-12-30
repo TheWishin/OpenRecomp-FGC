@@ -99,8 +99,8 @@ Item {
                 Image { width: 42; height: 22; visible: !!page.prof.plate; source: page.prof.plate || ""; fillMode: Image.PreserveAspectFit }
                 Caption { width: parent.width - (page.prof.plate ? 50 : 0); text: page.prof.rank || ""; color: Theme.rankGold; font.weight: Font.DemiBold }
             }
-            Caption { visible: !page.wideProfileMeta; width: parent.width; text: (page.prof.rows || []).join("  \u00b7  "); font.family: page.root.mono }
-            Caption { visible: !page.wideProfileMeta; width: parent.width; text: (page.prof.conn || []).join("  \u00b7  "); color: Theme.muted }
+            Caption { visible: !page.wideProfileMeta; width: parent.width; text: (page.prof.rows || []).join("  \u00b7  "); font.family: page.root.mono; wrapMode: Text.Wrap; elide: Text.ElideNone }
+            Caption { visible: !page.wideProfileMeta; width: parent.width; text: (page.prof.conn || []).join("  \u00b7  "); color: Theme.muted; wrapMode: Text.Wrap; elide: Text.ElideNone }
             Caption { objectName: "profileBuild"; width: parent.width; text: (page.prof.build || []).join("  \u00b7  "); color: Theme.muted; visible: !!text }
             Caption { objectName: "profilePlaytime"; width: parent.width; text: page.prof.playtime || ""; visible: !page.wideProfileMeta && !!text; wrapMode: Text.Wrap; elide: Text.ElideNone }
         }
@@ -159,7 +159,7 @@ Item {
                         Caption { objectName: "onlineMatchActionCaption"; width: parent.width; text: (((page.o.arcade || {}).labels || {})[matchAction.index === 0 ? "ranked" : "quick"] || matchAction.original.label || ""); color: matchAction.filled ? Theme.primaryText : Theme.text; font.pixelSize: Theme.onlinePx(24); font.weight: Font.Bold }
                         Caption { width: parent.width; text: matchAction.original.disabled && matchAction.original.value ? page.prof.guest && page.o.arcade ? page.o.arcade.labels.needsAccount : matchAction.original.value : matchAction.index === 0 ? page.fnd.rankedNote || "" : page.fnd.quickNote || ""; color: matchAction.filled ? Theme.primaryText : Theme.muted }
                     }
-                    ArcadeAction { id: searchCancel; objectName: "searchCancelAction"; visible: matchAction.searching; root: page.root; b: matchAction.b; compact: true; height: Theme.target(44); width: Math.min(implicitWidth, parent.width * .42); anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; onActivated: page.click(b) }
+                    ArcadeAction { id: searchCancel; objectName: "searchCancelAction"; visible: matchAction.searching; root: page.root; b: matchAction.b; compact: true; height: Theme.target(44); width: Math.min(implicitWidth, parent.width * .5); anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; onActivated: page.click(b) }
                     TapHandler { id: matchTap; enabled: !matchAction.searching && !matchAction.b.disabled; onTapped: page.click(matchAction.b) }
                     Interaction { handler: matchTap; selected: !searching && !!b.focused; disabled: !searching && !!b.disabled; role: searching ? Accessible.StaticText : Accessible.Button; name: matchCaption.text + ". " + matchNote.text; onActivated: if (!matchAction.searching) page.click(matchAction.b) }
                 }
@@ -169,7 +169,20 @@ Item {
             id: findOptions
             objectName: "findOptionsViewport"
             x: 12; y: findButtons.y + findButtons.height + 8; width: find.width - 24
-            height: Math.max(Theme.target(44), Theme.onlinePx(14) * 1.4 + 8)
+            // name and value below each other where the row would be wider than its place
+            readonly property bool twoLines: {
+                var sum = -6, made = optionLines.made
+                for (var i = 0; i < optionLines.count; ++i) sum += optionLines.itemAt(i) && optionLines.itemAt(i).text ? Math.max(60, optionLines.itemAt(i).implicitWidth + 24) + 6 : 0
+                return sum > width
+            }
+            readonly property var actions: (page.fnd.delayOptions || (page.fnd.options || []).slice(0, 2)).concat([((page.o.arcade || {}).controls || {}).options || ({})])
+            height: Math.max(Theme.target(44), Theme.onlinePx(14) * (twoLines ? 2.7 : 1.4) + 8)
+            Repeater {
+                id: optionLines; model: findOptions.actions
+                property int made: 0
+                onItemAdded: ++made
+                Caption { required property var modelData; visible: false; font.weight: Font.DemiBold; text: [modelData.label || "", modelData.value || ""].filter(s => s).join(": ") }
+            }
             contentWidth: optionRow.width; clip: true; boundsBehavior: Flickable.StopAtBounds
             function revealOption() {
                 for (var i = 0; i < optionChips.count; ++i) {
@@ -185,8 +198,9 @@ Item {
                 id: optionRow; spacing: 6
                 Repeater {
                     id: optionChips
-                    model: (page.fnd.delayOptions || (page.fnd.options || []).slice(0, 2)).concat([((page.o.arcade || {}).controls || {}).options || ({})])
-                    ArcadeAction { objectName: "findOptionAction"; required property var modelData; root: page.root; b: modelData; visible: b.index !== undefined && (b.id !== "arcade_options" || page.arcadeFloor); compact: true; height: findOptions.height; label: [b.label || "", b.value || ""].filter(s => s).join(": "); onActivated: page.click(b) }
+                    model: findOptions.actions
+                    ArcadeAction { objectName: "findOptionAction"; required property var modelData; root: page.root; b: modelData; visible: b.index !== undefined && (b.id !== "arcade_options" || page.arcadeFloor); compact: true; height: findOptions.height; label: [b.label || "", b.value || ""].filter(s => s).join(findOptions.twoLines ? ":
+" : ": "); accessibleLabel: [b.label || "", b.value || ""].filter(s => s).join(": "); onActivated: page.click(b) }
                 }
             }
         }
@@ -196,6 +210,17 @@ Item {
         objectName: "onlineChapters"
         x: 16; y: page.showCards ? profile.y + page.topH + 8 : 8 + (page.hasBanner ? page.bannerH + 8 : 0); width: page.width - 32; height: Math.max(40, Theme.onlinePx(14) * 1.4 + 12)
         contentWidth: chapterRow.width; clip: true; boundsBehavior: Flickable.StopAtBounds
+        // all names in one view: first less place around them, then smaller letters, and only then the row scrolls
+        readonly property var fit: {
+            var sum = 0, even = 0, made = tabs.made, room = width - Math.max(0, tabs.count - 1) * 4
+            for (var i = 0; i < tabs.count; ++i) {
+                var name = tabs.itemAt(i) ? tabs.itemAt(i).nameWidth : 0
+                sum += name; even += Math.max(name + 24, (width - 32) / 9)
+            }
+            if (even <= room) return { scale: 1, border: 24, least: (width - 32) / 9 }
+            var scale = sum + tabs.count * 12 <= room || !sum ? 1 : (room - tabs.count * 12) / sum * .97
+            return { scale: scale, border: Math.max(12, Math.min(24, (room - sum * scale) / Math.max(1, tabs.count))), least: 0 }
+        }
         function revealChapter() {
             for (var i = 0; i < tabs.count; ++i) {
                 var tab = tabs.itemAt(i)
@@ -210,11 +235,15 @@ Item {
             id: chapterRow; spacing: 4
             Repeater {
                 id: tabs; model: page.o.chapters || []
+                property int made: 0       // itemAt() alone does not tell a binding that its item is there now
+                onItemAdded: ++made
                 Rectangle {
                     required property var modelData
-                    width: Math.max(chapterText.implicitWidth + 24, (chapters.width - 32) / 9); height: chapters.height
+                    readonly property real nameWidth: Math.ceil(chapterLine.implicitWidth)
+                    width: Math.max(nameWidth * chapters.fit.scale + chapters.fit.border, chapters.fit.least); height: chapters.height
+                    Caption { id: chapterLine; visible: false; text: parent.modelData.label || ""; font.weight: Font.Bold }
                     color: modelData.active ? Theme.raised : "transparent"
-                    Caption { id: chapterText; anchors.centerIn: parent; text: parent.modelData.label || ""; color: parent.modelData.active ? page.acc : Theme.muted; font.weight: parent.modelData.active ? Font.Bold : Font.Normal }
+                    Caption { id: chapterText; font.pixelSize: Math.max(Theme.onlinePx(10), Math.floor(chapterLine.font.pixelSize * chapters.fit.scale)); anchors.centerIn: parent; text: parent.modelData.label || ""; color: parent.modelData.active ? page.acc : Theme.muted; font.weight: parent.modelData.active ? Font.Bold : Font.Normal }
                     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: page.acc; visible: parent.modelData.active }
                     TapHandler { id: chapterTap; onTapped: page.root.backend.clickChapter(parent.modelData.id) }
                     Interaction { handler: chapterTap; selected: !!modelData.focused; name: modelData.label || ""; onActivated: page.root.backend.clickChapter(modelData.id) }

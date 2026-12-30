@@ -11,8 +11,8 @@ Item {
         && (root.v.online || {}).phase === "matched" && (root.v.matchVersus || {}).gameId === offer.game
         && !root.v.overlay && !(root.v.mainMenu || {}).show && !offer.focused
     visible: offers.length > 0 && !fullMatchVisible
-    readonly property real acceptWidth: Math.max(100, acceptText.width + 32 + ((root.v.confirmInk || {}).text ? 38 : 0))
-    readonly property real declineWidth: Math.max(100, declineText.width + 32 + ((root.v.backG || {}).text ? 38 : 0))
+    readonly property real acceptWidth: Math.max(100, acceptText.width + 32 + acceptButton.glyphWidth)
+    readonly property real declineWidth: Math.max(100, declineText.width + 32 + declineButton.glyphWidth)
     readonly property real reviewWidth: Math.max(100, reviewText.width + 32)
     readonly property real actionWidth: acceptWidth + declineWidth + reviewWidth + 24
     readonly property bool hasDeadline: typeof offer.seconds === "number" && isFinite(offer.seconds)
@@ -87,13 +87,13 @@ Item {
         Row {
             width: parent.width; spacing: 12
             OnlineStyle.PrimaryButton {
-                objectName: "globalOfferAccept"; width: (parent.width - 24) * popup.acceptWidth / (popup.actionWidth - 24); maxW: width; height: Math.max(Theme.target(64), captionHeight + 20)
+                id: acceptButton; objectName: "globalOfferAccept"; width: (parent.width - 24) * popup.acceptWidth / (popup.actionWidth - 24); maxW: width; height: Math.max(Theme.target(64), captionHeight + 20)
                 b: ({label: popup.offer.acceptLabel || "", disabled: !!popup.offer.disabled, focused: !!popup.offer.focused})
                 glyph: popup.root.v.confirmInk || ({})
                 accent: popup.accent; onActivated: popup.root.backend.respondOffer(popup.offer.identity, true)
             }
             OnlineStyle.SecondaryButton {
-                objectName: "globalOfferDecline"; width: (parent.width - 24) * popup.declineWidth / (popup.actionWidth - 24); maxW: width; height: Math.max(Theme.target(64), captionHeight + 20)
+                id: declineButton; objectName: "globalOfferDecline"; width: (parent.width - 24) * popup.declineWidth / (popup.actionWidth - 24); maxW: width; height: Math.max(Theme.target(64), captionHeight + 20)
                 b: ({label: popup.offer.declineLabel || "", disabled: !!popup.offer.disabled})
                 glyph: popup.root.v.backG || ({})
                 onActivated: popup.root.backend.respondOffer(popup.offer.identity, false)
