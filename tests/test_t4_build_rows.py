@@ -37,7 +37,7 @@ class Order(unittest.TestCase):
         self.assertEqual([c["id"] for c in v["build"]["cards"]], ["files", "game", "tools"])
         self.assertEqual([c["num"] for c in v["build"]["cards"]], [1, 2, 3])
         first = v["build"]["cards"][0]["actions"][0]
-        self.assertEqual(first["label"], "Choose your Tekken 4 ISO file")
+        self.assertEqual(first["label"], "Choose your Tekken 4 disc image (ISO, BIN/CUE)")
         self.assertTrue(first["focused"], "the page starts on the ISO row")
         folder = v["build"]["cards"][1]["actions"][0]
         self.assertEqual(folder["label"], "Use another Tekken 4 folder…")

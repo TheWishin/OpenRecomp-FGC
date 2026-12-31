@@ -570,10 +570,45 @@ def _refuse_real_folder(root):
     raise ValueError("refusing to update outside the test temp folders: " + str(root))
 
 
+_apart = {}
+
+
+def _under_wine():
+    return os.name == "nt" and hasattr(ctypes.WinDLL("ntdll"), "wine_get_version")
+
+
+def _own_drive(root):
+    """Linux: Steam's runtime can show the launcher's folder as a drive of its own (its current folder, its install
+    path). Nothing can be moved from there to the folder beside it ("not the same device"), so an update is staged
+    inside the launcher's folder instead. Tried once a run, with an empty file; on Windows it is never asked."""
+    key = str(root)
+    if key in _apart:
+        return _apart[key]
+    if not _under_wine():
+        return False
+    name = ".update-" + secrets.token_hex(6)
+    here, beside = root / name, root.with_name(root.name + name)
+    try:
+        here.touch(exist_ok=False)
+    except OSError:
+        return False            # a folder that takes nothing at all: the update says so (_probe_write)
+    try:
+        os.rename(here, beside)
+        _apart[key] = False
+    except OSError:
+        _apart[key] = True
+    for made in (here, beside):
+        try:
+            made.unlink(missing_ok=True)
+        except OSError:
+            pass
+    return _apart[key]
+
+
 def _work_root(root):
     _refuse_real_folder(root)
     root = Path(root).resolve()
-    work = root.with_name(root.name + ".update")
+    work = root / ".update" if _own_drive(root) else root.with_name(root.name + ".update")
     if work.is_symlink() or work.is_junction():
         raise UpdateError("The update workspace must not be a link.")
     return work

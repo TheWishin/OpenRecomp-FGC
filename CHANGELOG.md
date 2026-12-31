@@ -3,6 +3,14 @@
 Player-facing changes of OpenRecomp-FGC. The games have their own notes (TheWishin/T5DROnline,
 TheWishin/Tekken4Recomp, TheWishin/tekken5rollback, TheWishin/TekkenTagRollback).
 
+## v0.1.13
+
+- **You can now choose your disc copy as BIN/CUE, too, not only as an ISO.** Pick the .cue or the .bin; the launcher makes the ISO by itself in the game folder and checks it. Your own files stay as they are. This works for Tekken Tag Rollback, Tekken 5 Rollback and Tekken 4.
+- **Linux and Steam Deck (new).** There is a download of its own: `OpenRecomp-v0.1.13-Linux-x64.tar.gz`. Extract it and start `play-on-linux.sh`. It finds Proton on your system and starts the launcher with it; the games are the same as on Windows, so you can meet Windows players online. Tested in a virtual machine, not yet on real graphics cards, controllers or a Steam Deck. More: docs/LINUX_STEAM_DECK.md.
+- Fixed: a game update stopped when an antivirus program had locked or removed one of the old files. Now the update goes on and replaces it.
+- Tekken 4 (0.1.7 or newer) can now be built under Proton and Wine, too, and its direct connection works there.
+- The two PlayStation 2 games name the build steps in your language. Holding a button takes the same time on a slow PC.
+
 ## v0.1.12
 
 - **Two new games on the shelf: Tekken 5 Rollback and Tekken Tag Rollback** (the PlayStation 2 versions). Choose one, press **Install**, pick the ISO of your own US disc and press **Build**. You need no other tools.

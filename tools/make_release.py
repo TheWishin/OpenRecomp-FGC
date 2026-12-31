@@ -12,7 +12,8 @@ before any packaging; --skip-matrix is restricted to rehearsal tests with OPENRE
 Nothing is uploaded, pushed or tagged; the output folder (default dist\\release-<version> in
 this checkout, ignored by git) gets
 
-    launcher\\  OpenRecomp-<version>.zip, OpenRecomp-FGC-Setup-<X.Y.Z>.exe, SHA256SUMS, SHA256SUMS.sig, NOTES.md
+    launcher\\  OpenRecomp-<version>.zip, OpenRecomp-<version>-Linux-x64.tar.gz (the same files plus the start script for
+                Linux, tools/linux), OpenRecomp-FGC-Setup-<X.Y.Z>.exe, SHA256SUMS, SHA256SUMS.sig, NOTES.md
                 -> GitHub release <version> of TheWishin/OpenRecomp-FGC (openrecomp/updater.py)
     t4\\        OpenRecomp-Tekken4-<t4-tag>.zip, SHA256SUMS, SHA256SUMS.sig, NOTES.md
                 -> GitHub release <t4-tag> of TheWishin/Tekken4Recomp (openrecomp/game_releases.py SOURCES["t4"])
@@ -47,9 +48,12 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "tools" / "linux"))
 
 from openrecomp import game_releases, updater  # noqa: E402
+import linux_archive  # noqa: E402
 import make_installer  # noqa: E402
+import play_on_linux  # noqa: E402
 import release_sign  # noqa: E402
 import t4_test_bundle as bundle  # noqa: E402
 
@@ -60,7 +64,7 @@ LAUNCHER_ITEMS = ("openrecomp", "games", "docs", "LICENSE", "README.md", "requir
 LOOSE = ("START_HERE.txt", "START_HIER.txt")
 DEFAULT_OUT = ROOT / "dist"
 START_HERE = (
-    "OpenRecomp-FGC {version}: launcher for Tekken 4 and Tekken 5 Dark Resurrection Online\n"
+    "OpenRecomp-FGC {version}: launcher for Tekken 5 DR Online, Tekken 4, Tekken 5 Rollback and Tekken Tag Rollback\n"
     "\n"
     "No game data is included. You use your own copies of the games.\n"
     "Easiest: run OpenRecomp-FGC-Setup-{plain}.exe from the same release instead of this zip.\n"
@@ -68,13 +72,14 @@ START_HERE = (
     "With this zip:\n"
     "1. Unpack everything into a new, empty folder such as C:\\Games\\OpenRecomp (not directly on C:\\ or D:\\).\n"
     "2. Double-click OpenRecomp-FGC\\run.cmd. If Windows warns about a downloaded file, choose \"Run anyway\".\n"
-    "3. Pick a game on the shelf. Install or choose folder installs Tekken 5 DR Online or Tekken 4 from their own\n"
-    "   releases, then you build the game once from your own package or disc image.\n"
+    "3. Pick a game on the shelf. Install or choose folder installs it from its own releases, then you build the game\n"
+    "   once from your own package or disc copy (ISO or BIN/CUE).\n"
     "\n"
     "The launcher checks for its own updates and for game updates when it starts (signed releases only).\n"
+    "Linux and Steam Deck: take OpenRecomp-{version}-Linux-x64.tar.gz and start OpenRecomp-FGC/play-on-linux.sh.\n"
     "German: START_HIER.txt\n")
 START_HIER = (
-    "OpenRecomp-FGC {version}: Launcher fuer Tekken 4 und Tekken 5 Dark Resurrection Online\n"
+    "OpenRecomp-FGC {version}: Launcher fuer Tekken 5 DR Online, Tekken 4, Tekken 5 Rollback und Tekken Tag Rollback\n"
     "\n"
     "Keine Spieldaten enthalten. Du nutzt deine eigenen Spiele.\n"
     "Am einfachsten: OpenRecomp-FGC-Setup-{plain}.exe aus demselben Release starten statt dieses Zips.\n"
@@ -82,10 +87,11 @@ START_HIER = (
     "Mit diesem Zip:\n"
     "1. Alles in einen neuen, leeren Ordner entpacken, z. B. C:\\Spiele\\OpenRecomp (nicht direkt auf C:\\ oder D:\\).\n"
     "2. OpenRecomp-FGC\\run.cmd doppelklicken (fragt Windows nach: \"Trotzdem ausfuehren\").\n"
-    "3. Im Regal ein Spiel waehlen. \"Installieren oder Ordner waehlen\" holt Tekken 5 DR Online oder Tekken 4 aus\n"
-    "   ihren eigenen Releases; danach baust du das Spiel einmal aus deinem eigenen Paket bzw. ISO.\n"
+    "3. Im Regal ein Spiel waehlen. \"Installieren oder Ordner waehlen\" holt es aus seinen eigenen Releases;\n"
+    "   danach baust du das Spiel einmal aus deinem eigenen Paket oder deiner Disc-Kopie (ISO oder BIN/CUE).\n"
     "\n"
     "Der Launcher sucht beim Start nach eigenen Updates und nach Spiel-Updates (nur signierte Releases).\n"
+    "Linux und Steam Deck: OpenRecomp-{version}-Linux-x64.tar.gz nehmen, OpenRecomp-FGC/play-on-linux.sh starten.\n"
     "Englisch: START_HERE.txt\n")
 
 
@@ -240,6 +246,15 @@ def _setup_payload(setup):
     return header, files
 
 
+def make_linux(archive, folder):
+    """The Linux download: the finished zip's content plus the start script beside run.cmd (tools/linux)."""
+    script = {f"{updater.ARCHIVE_TOP}/{play_on_linux.NAME}": play_on_linux.text("openrecomp")}
+    name = linux_archive.name_for(Path(archive).name)
+    linux_archive.make(archive, folder / name, script)
+    linux_archive.check(archive, folder / name, script)
+    return name
+
+
 def verify_t4(folder, tag, zip_name, work, unsigned=False):
     """What a player's launcher does with the T4 release (game_releases.verified_zip + unpack)."""
     src = game_releases.SOURCES["t4"]
@@ -365,6 +380,8 @@ def notes(kind, **facts):
                 "Launcher for Tekken 4 and Tekken 5 Dark Resurrection Online. No game data is included.\n\n"
                 f"- Install: `OpenRecomp-FGC-Setup-{facts['plain']}.exe` (per user, no administrator), or unpack "
                 f"`OpenRecomp-{facts['version']}.zip` and run `OpenRecomp-FGC\\run.cmd`.\n"
+                f"- Linux and Steam Deck (new): unpack `OpenRecomp-{facts['version']}-Linux-x64.tar.gz` and start "
+                "`OpenRecomp-FGC/play-on-linux.sh`. It runs the Windows program with Proton.\n"
                 + (f"- With the games: `{facts['full']}` installs the launcher together with Tekken 5 DR Online "
                    f"{facts['full_games']['t5dr']} and Tekken 4 {facts['full_games']['t4']} (their own signed release files, "
                    "checked by the launcher before they are unpacked). You still build each game once from your own "
@@ -494,6 +511,8 @@ def make(args):
                                               release=release, start=start)
         print(f"launcher zip: {archive.name}, {count} files, {archive.stat().st_size:,} bytes", flush=True)
         launcher_zip = archive
+        linux_name = make_linux(archive, launcher_dir)
+        print(f"Linux file: {linux_name}, {(launcher_dir / linux_name).stat().st_size:,} bytes", flush=True)
         facts = make_installer.make(archive, work / "setup", version=plain, log=lambda line: None)
         setup_name = Path(facts["setup"]).name
         shutil.move(facts["setup"], launcher_dir / setup_name)
@@ -515,7 +534,7 @@ def make(args):
         # 3. (--full) the full Setup: the launcher Setup + T5DR's and T4's signed release files, installed by the
         # launcher's own checks (openrecomp/bundled_games.py). Then the launcher's SHA256SUMS covers all its files.
         full_name = None
-        launcher_names = [zip_name, setup_name]
+        launcher_names = [zip_name, setup_name, linux_name]
         if args.full:
             full_name = make_full_setup(args, work, launcher_zip, launcher_dir, t4_dir, t4_zip, plain, terms)
             launcher_names.append(full_name)

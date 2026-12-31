@@ -1,72 +1,38 @@
-# OpenRecomp-FGC on Linux and the Steam Deck (Proton, Wine)
+# OpenRecomp-FGC on Linux and the Steam Deck
 
-OpenRecomp-FGC is a Windows program (Python 3.12 + Qt 6.8 / QML). On Linux and the Steam Deck it can run through
-**Proton** (Steam) or **Wine**. **We have not tried it**: no Linux PC, no Steam Deck. This page comes from reading
-the launcher's code against what Wine and Proton do. Reports are welcome ([checklist](#test-checklist)).
+This is new. So far we have tested it on Ubuntu 24.04 with GE-Proton 11-20 and proton-cachyos 11.0: the launcher, installing
+and building games, and playing them. That was a virtual machine without a real graphics card. Graphics cards, sound,
+controllers and the Steam Deck are not tested yet, so please tell us how it goes, also when it works: **Report a problem**
+in the launcher packs the logs for you.
 
-Each game has its own page too:
+You need Proton, which Steam installs for free. GE-Proton and proton-cachyos work, too. If Proton is missing, the start
+script says so and offers to install it.
 
-- T5DR Online: `docs/LINUX_STEAM_DECK.md` in its release (Direct3D 12 through vkd3d-proton; dark blue window =
-  the game's renderer did not start; what to try).
-- Tekken 4: `docs/LINUX_STEAM_DECK.md` in its release. **Building Tekken 4 does not work under Wine or Proton**:
-  its build and its online check are PowerShell scripts, and Wine/Proton have no working PowerShell. The launcher
-  says so (instead of starting a build that cannot run).
+1. Download `OpenRecomp-v<version>-Linux-x64.tar.gz` and extract it to a folder in your home folder. Do not use the Setup on
+   Linux: it installs into Proton's own hidden folder.
+2. Open the folder `OpenRecomp-FGC` and start `play-on-linux.sh`: right-click it and choose "Run as a program", or type
+   `bash play-on-linux.sh` in a terminal in that folder. The first start takes a minute.
+3. Choose a game, press **Install**, choose your own disc copy and press **Build** once. Your Linux files are under drive
+   `Z:` (your home folder is `Z:\home\<your name>`).
 
-## Set-up with Steam (also Steam Deck)
+**Steam Deck and Steam:** in desktop mode, choose "Add a Non-Steam Game" in Steam and pick `play-on-linux.sh`. Do not
+set a compatibility tool for it: the script does that itself.
 
-1. Use the **zip**, not Setup.exe: extract it into your Linux home, for example `~/Games/OpenRecomp`. (Setup.exe
-   installs into the Proton prefix, deep inside `steamapps/compatdata`, where Steam has no shortcut to it.) On a
-   Steam Deck do this in Desktop Mode.
-2. Steam -> **Games -> Add a Non-Steam Game to My Library** -> Browse -> `OpenRecomp-FGC/portable/pythonw.exe` in
-   the extracted folder; set the launch options to `%command% -B -m openrecomp`, with "Start in" = the
-   `OpenRecomp-FGC` folder (a test bundle the same way).
-3. Right-click it -> **Properties -> Compatibility** -> force **Proton Experimental** (or GE-Proton,
-   proton-cachyos).
-4. Start it. Install T5DR from the launcher as on Windows; its game folder goes next to the launcher.
+**Menu entry:** `bash play-on-linux.sh --shortcut`
 
-The launcher's settings are in `%LOCALAPPDATA%\OpenRecomp` inside the shortcut's Proton prefix
-(`steamapps/compatdata/<number>/pfx`). Removing that prefix removes them.
+**It does not start, or the picture is wrong:** try another Proton. `bash play-on-linux.sh --list` shows what is there,
+`bash play-on-linux.sh --use NAME` takes it from now on, `--use auto` goes back. `--reset` sets up Proton's folder again. `--stop` ends the
+program if it hangs.
+The log is `logs/linux-start.log`. If the window stays black or its text is missing, start it once with
+`QSG_RHI_BACKEND=opengl bash play-on-linux.sh`, or as a last resort with `QT_QUICK_BACKEND=software` in the same place (slow).
 
-## If the window stays black, empty or the text is wrong
+## The games
 
-Steam -> the entry's **Properties -> Launch options** (one at a time, then start again):
-
-| Try | Launch options | Why |
-|---|---|---|
-| 1 | `QSG_RHI_BACKEND=opengl %command%` | Qt draws with Direct3D 11 (DXVK under Proton); this makes it use OpenGL instead |
-| 2 | `QSG_RHI_BACKEND=vulkan %command%` | the same through Vulkan |
-| 3 | `QT_QPA_PLATFORM=windows:fontengine=gdi %command%` | text missing or boxes: Qt 6.8 reads fonts through DirectWrite, Wine's is incomplete; this uses GDI (untested) |
-| 4 | `QT_QUICK_BACKEND=software %command%` | last resort, no GPU (slow, some effects missing) |
-
-Japanese and Korean text: Windows' CJK fonts are not in a Proton prefix. Since this version the launcher also
-falls back to Noto Sans CJK / Source Han Sans, which most Linux systems (and SteamOS) have.
-
-## What differs under Wine (from the code)
-
-| Part | Under Wine / Proton |
+| Game | On Linux |
 |---|---|
-| Qt Quick (D3D11 RHI) | DXVK in Proton; plain Wine: wined3d (OpenGL) -- see the table above if it fails |
-| File picker (IFileOpenDialog) | Wine's own dialog; your Linux files are under drive **Z:** (`Z:\home\<you>`) |
-| Controllers (XInput, WinMM) | Steam Input gives an Xbox pad (the Deck's controls too): the launcher and the games see it |
-| Taskbar icon, Apps & Features entry, Start menu shortcuts (Setup.exe) | only inside the prefix; use the Steam shortcut |
-| tasklist / taskkill (is a game running, cancel a build) | Wine's versions; when they cannot answer, the launcher treats it as "unknown" |
-| T5DR's Report a problem / Check my problem | as in T5DR 1.2.0: the zip goes to your Linux Desktop |
-| Tekken 4 Build, online check, log collection (PowerShell) | not possible: "@t4.no_powershell" message |
-| Tekken 4 tool installs (source bundle) | winget or verified Windows vendor installers; installation and publisher trust under Wine have not been checked |
-| Self-update | replaces files and restarts like on Windows; not tried under Wine |
+| Tekken 5 Rollback, Tekken Tag Rollback | Install, build and play from the launcher. |
+| Tekken 4 | The same. It needs Tekken 4 0.1.7 or newer: older versions build with PowerShell, which Proton does not have. |
+| Tekken 5 DR Online | Its picture needs Direct3D 12, so the Proton version matters. A player's game stayed dark blue with GE-Proton and worked with proton-cachyos. |
+| TAG2 PC | Its own launcher. Account and Ranked inside OpenRecomp-FGC need Windows. |
 
-## Test checklist
-
-| # | Step | Expected |
-|---|---|---|
-| 0 | Note: Linux / SteamOS version, Proton build, GPU | |
-| 1 | Start OpenRecomp-FGC through Steam | the hub with the T5DR and T4 tiles, readable text |
-| 2 | Pad / Deck controls in the hub | the selection moves |
-| 3 | Settings -> each language (Japanese, Korean too) | text readable, no boxes |
-| 4 | Install T5DR from the hub, then Build | as T5DR's own checklist |
-| 5 | Online page: log in as guest | the lobby list shows |
-| 6 | Tekken 4 tile -> Build | the PowerShell message (not a silent nothing) |
-| 7 | Report a problem (T5DR) | a zip on the Linux Desktop |
-
-Send the results with T5DR's report zip and, if the launcher misbehaves, the Proton log (launch options
-`PROTON_LOG=1 %command%`, file `~/steam-<number>.log`; it contains your Linux user name: check before posting).
+Online play uses the same programs as on Windows, so you can meet Windows players. Updates come through the launcher.

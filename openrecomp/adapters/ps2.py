@@ -208,7 +208,7 @@ class PS2(PS2Support, PS2Online, RecompGame):
         result = self._source_state["result"] if self._source_state["id"] == "folder" else ""
         return [
             dict(id="iso", label=self.profile["disc"], value=os.path.basename(iso) or "@missing",
-                 ok=self._iso_verified(), kind="file", title="@ps2.choose_iso", exts=[".iso"],
+                 ok=self._iso_verified(), kind="file", title="@ps2.choose_iso", exts=[".iso", ".cue", ".bin"],
                  dirs=[os.path.dirname(iso), self.root], hint=self.profile["serial"], note=self.iso_note, busy=busy),
             dict(id="folder", label=game_kinds.text(self.m, "folder_row"), value=self.root,
                  ok=not self.folder_problem(), kind="file_or_folder", exts=[".zip"],

@@ -8,6 +8,8 @@ import ctypes
 import os
 import uuid
 
+from . import wine
+
 CLSID_FILE_OPEN_DIALOG = "{DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7}"
 IID_IFILE_OPEN_DIALOG = "{D57C7288-D4AD-4768-BE02-9D969532D960}"
 IID_ISHELL_ITEM = "{43826D1E-E718-42EE-BC55-A1E261C37BFE}"
@@ -24,7 +26,11 @@ FOS_FILEMUSTEXIST = 0x1000
 # IFileDialog vtable slots (IUnknown 0-2, IModalWindow::Show 3).
 RELEASE, SHOW, SET_FILE_TYPES, SET_FILE_TYPE_INDEX, GET_FILE_TYPE_INDEX = 2, 3, 4, 5, 6
 SET_OPTIONS, GET_OPTIONS, SET_DEFAULT_FOLDER, SET_FOLDER, GET_FOLDER, SET_TITLE, GET_RESULT = 9, 10, 11, 12, 13, 17, 20
+ADVISE, UNADVISE, SET_FILE_NAME = 7, 8, 15
 GET_DISPLAY_NAME = 5                      # IShellItem
+IID_IUNKNOWN = "{00000000-0000-0000-C000-000000000046}"
+IID_IFILE_DIALOG_EVENTS = "{973510DB-7D7F-452B-8975-74A85828D354}"
+E_NOINTERFACE = -2147467262
 
 
 class FilterSpec(ctypes.Structure):
@@ -128,6 +134,17 @@ class Dialog:
         finally:
             _call(item, RELEASE)
 
+    def set_file_name(self, name):
+        _check(_call(self.obj, SET_FILE_NAME, name, argtypes=(ctypes.c_wchar_p,)), "SetFileName")
+
+    def follow_folder(self):
+        """Wine's folder window (Linux, Steam Deck) does nothing on "Open" while its name field is empty; Windows takes
+        the folder it shows. So the field always holds the path of the folder on show."""
+        self._events = _folder_events(self)          # alive until release()
+        self._cookie = ctypes.c_uint()
+        _check(_call(self.obj, ADVISE, ctypes.byref(self._events[0]), ctypes.byref(self._cookie),
+                     argtypes=(ctypes.c_void_p, ctypes.c_void_p)), "Advise")
+
     def show(self, owner):
         """Modal over owner (a window handle or 0). -> the chosen path, "" when cancelled."""
         hr = _call(self.obj, SHOW, ctypes.c_void_p(owner or None), argtypes=(ctypes.c_void_p,))
@@ -140,6 +157,34 @@ class Dialog:
             return item_path(item)
         finally:
             _call(item, RELEASE)
+
+
+def _folder_events(dialog):
+    """An IFileDialogEvents whose OnFolderChange writes the folder's path into the name field; the rest says S_OK."""
+    pointer, hresult = ctypes.c_void_p, ctypes.c_long
+    known = [bytes(_guid(IID_IUNKNOWN)), bytes(_guid(IID_IFILE_DIALOG_EVENTS))]
+
+    def query(this, iid, out):
+        found = ctypes.string_at(iid, 16) in known
+        ctypes.cast(out, ctypes.POINTER(pointer))[0] = this if found else None
+        return 0 if found else E_NOINTERFACE
+
+    def changed(_this, _dialog):
+        try:
+            dialog.set_file_name(dialog.folder())
+        except OSError:
+            pass                          # "This PC" has no path
+        return 0
+
+    def ok(*_args):
+        return 0
+
+    one, two, three, four = (ctypes.WINFUNCTYPE(hresult, *[pointer] * n) for n in (1, 2, 3, 4))
+    calls = [three(query), one(lambda _this: 1), one(lambda _this: 1),       # IUnknown
+             two(ok), three(ok), two(changed), two(ok),                      # OnFileOk, -FolderChanging, -FolderChange, -SelectionChange
+             four(ok), two(ok), four(ok)]                                    # OnShareViolation, OnTypeChange, OnOverwrite
+    table = (pointer * len(calls))(*[ctypes.cast(c, pointer) for c in calls])
+    return pointer(ctypes.addressof(table)), table, calls
 
 
 def item_path(item):
@@ -166,6 +211,13 @@ def configure(dialog, title, kind, filters, start):
             dialog.set_folder(start)
         except OSError:
             pass                          # a folder Windows will not open: the dialog's own start is fine
+    if kind == "folder" and wine.wine_version():
+        try:
+            dialog.follow_folder()
+            if start and os.path.isdir(start):
+                dialog.set_file_name(start)
+        except OSError:
+            pass
 
 
 def choose(owner, title, kind, filters, start):

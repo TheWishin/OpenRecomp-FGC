@@ -79,6 +79,15 @@ class SourceCore:
         """The launcher's T4 is the US release: a tree made for another disc is refused, never built quietly."""
         return t4_region.tree_problem(self.ROOT)
 
+    @staticmethod
+    def wanted_disc():
+        """(the disc's program, bytes of the ISO or 0): what a .cue/.bin must hold before it is converted."""
+        return "SLUS_203.28", 0
+
+    @staticmethod
+    def other_disc(_boot):
+        return "@t4.source.iso_wrong"
+
     def verify_iso(self, path):
         region = self.region_problem()
         if region:

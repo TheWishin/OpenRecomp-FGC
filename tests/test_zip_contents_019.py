@@ -50,6 +50,39 @@ class StartTexts(unittest.TestCase):
         self.assertIn(updater.ARCHIVE_TOP + "\\run.cmd", here.decode("utf-8"))
 
 
+class LinuxDownload(unittest.TestCase):
+    """The tar.gz for Linux: every file of the launcher zip plus the start script, which the zip must not have beside
+    run.cmd (the updater of 0.1.12 and older refuses new names there)."""
+
+    def test_the_archive_is_the_zip_plus_the_start_script(self):
+        import tarfile
+        with tempfile.TemporaryDirectory() as temp:
+            package = Path(temp, "OpenRecomp-v0.1.13.zip")
+            files = {f"{updater.ARCHIVE_TOP}/run.cmd": b"@echo off\r\n", "START_HERE.txt": b"read me\n",
+                     f"{updater.ARCHIVE_TOP}/openrecomp/linux/play-on-linux.sh": b"#!/bin/bash\n"}
+            with zipfile.ZipFile(package, "w") as archive:
+                for name, data in files.items():
+                    archive.writestr(name, data)
+            name = make_release.make_linux(package, Path(temp))
+            self.assertEqual(name, "OpenRecomp-v0.1.13-Linux-x64.tar.gz")
+            script = f"{updater.ARCHIVE_TOP}/play-on-linux.sh"
+            with tarfile.open(Path(temp, name)) as archive:
+                got = {info.name: (archive.extractfile(info).read(), info.mode) for info in archive if info.isfile()}
+            self.assertEqual({k: v[0] for k, v in got.items() if k != script}, files)
+            self.assertEqual(got[script], ((ROOT / "openrecomp/linux/play-on-linux.sh").read_bytes(), 0o755))
+            with zipfile.ZipFile(package, "a") as archive:
+                archive.writestr(script, b"twice")
+            Path(temp, name).unlink()
+            with self.assertRaises(ValueError):
+                make_release.make_linux(package, Path(temp))
+
+    def test_the_zip_keeps_to_the_names_older_updaters_take(self):
+        self.assertTrue(set(make_release.LAUNCHER_ITEMS) <= set(updater.PROGRAM_ITEMS))
+        self.assertNotIn("play-on-linux.sh", updater.PROGRAM_ITEMS)
+        self.assertIn("play-on-linux.sh", make_release.START_HERE)
+        self.assertIn("play-on-linux.sh", make_release.START_HIER)
+
+
 class Fixture(unittest.TestCase):
     """A tiny launcher tree; the two source scanners are replaced (tests/test_t4_test_bundle.py does the same)."""
 

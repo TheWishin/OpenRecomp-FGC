@@ -15,6 +15,8 @@ QUIET_SECONDS = 120           # no new build output for this long: say the step 
 CLOCK_SECONDS = 0.5
 FINISHED = ("@build_finished", "@t4.build_finished", "@ps2.build_finished")
 CARD_ORDER = ("game", "files", "tools")
+BUILD_STEPS = {"verify": "@build.step.verify", "extract": "@build.step.extract", "translate": "@build.step.translate",
+               "compile": "@build.step.compile", "link": "@build.step.link", "publish": "@build.step.publish"}      # the PS2 builder's
 CHIP = dict(done="@build.status.done", todo="@build.status.todo", work="@build.status.work",
             error="@build.status.error", wait="@build.status.wait")
 FILES_TEXT = dict(t4="@build.files_t4", t5dr="@build.files_t5dr", ps2="@ps2.files")
@@ -283,6 +285,7 @@ class BuildPage:
                 n, total = state["step_no"]
                 listed = state.get("steps") or []
                 name = listed[n - 1]["k"] if 0 < n <= len(listed) and listed[n - 1].get("k") else state.get("title") or ""
+                name = BUILD_STEPS.get(name, name)
                 main["stepLine"] = i18n.message("build.step_line", n=n, total=total, name=name)
             elif state.get("title"):
                 main["stepLine"] = i18n.message("step", name=state["title"])

@@ -27,7 +27,7 @@ SOURCE_GROUPS = {
                    "nav_accounts.py", "nav_challenges.py", "nav_community.py", "nav_moderation.py", "nav_netext.py",
                    "nav_private_chat.py", "nav_profiles.py", "nav_ranked.py", "nav_list_sort.py", "nav_lobby_chat.py",
                    "nav_rules.py", "nav_spectating.py", "nav_tournaments.py",
-                   "pad.py", "ranks.py", "stall.py", "updater.py", "update_service.py", "progress_meter.py", "uninstall.py", "safety.py", "known_installs.py", "file_dialog.py",
+                   "pad.py", "ranks.py", "stall.py", "updater.py", "update_service.py", "progress_meter.py", "uninstall.py", "disc_image.py", "safety.py", "known_installs.py", "file_dialog.py",
                    "game_library.py", "game_updates.py", "nav_library.py", "audio_output.py", "game_kinds.py", "ps2_games.py",
                    "game_releases.py", "game_setup.py", "app_game_setup.py", "nav_game_setup.py", "t4_art.py", "fighter_render.py", "t5_art_child.py", "t5_startlog.py",
                    "bundled_games.py", "game_manifest.py", "community.py", "report_upload.py", "t4_report.py", "t4_rematch.py", "wine.py",
@@ -45,6 +45,9 @@ SOURCE_GROUPS = {
     # TAG2: the host of TAG2's own launcher Core (docs/TAG2.md): source text only, compiled on the player's PC
     "openrecomp/adapters/tag2_bridge": ("host.ps1", "Tag2Bridge.cs"),
     "openrecomp/data": ("known_games.json", "tag2_fighters.json"),
+    # The start on Linux (tools/linux/play_on_linux.py writes it). In here and not beside run.cmd: the updater of 0.1.12
+    # and older refuses any new name there. The Linux download has it beside run.cmd, wine.linux_start keeps it current.
+    "openrecomp/linux": ("play-on-linux.sh",),
     # The T4 lobby server the launcher ships with: one "T4 Online" entry, a placeholder (no server) until the
     # beta server is deployed and tools/set_t4_server.py fills in its address and certificate fingerprint.
     "openrecomp/vendor": ("servers.json",),
@@ -69,7 +72,7 @@ SOURCE_GROUPS = {
     # Player pages only (0.1.9). Developer pages (PACKAGING, INSTALLER, RELEASING, RELEASE_KEYS, HAND_CHECK,
     # ADD_A_GAME, ADD_YOUR_GAME, T4_FIRST_RUN, ...) stay in the repository; a shipped page links to them by full URL.
     "docs": ("INSTALLING.md", "GAME_SETUP.md", "UPDATES.md", "T4_ONLINE.md", "T5DR_ONLINE.md",
-             "T5DR_COEXISTENCE.md", "TAG2.md", "LOCAL_PLAYERS.md"),
+             "T5DR_COEXISTENCE.md", "TAG2.md", "LOCAL_PLAYERS.md", "LINUX_STEAM_DECK.md"),
 }
 SOURCE_FILES = {folder + "/" + name for folder, names in SOURCE_GROUPS.items() for name in names}
 SOURCE_FILES.update(("LICENSE", "README.md"))

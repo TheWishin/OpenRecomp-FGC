@@ -71,7 +71,7 @@ def untranslated_literals(source):
         elif isinstance(node, ast.Assign):
             if any(isinstance(t, ast.Name) and t.id in ("GLYPHS", "TRAIL", "OSK", "ONLINE_KEYS", "BACK_SOURCE", "LAYOUT", "TK_MODULES", "__all__", "NATIVE", "LOGGED", "SWITCHES", "LISTS", "ORDER") for t in node.targets):
                 ignore(node.value)  # physical button names, keyboard keys, exports
-            if any(isinstance(t, ast.Name) and t.id in ("PREFLIGHT_SCRIPT", "WORKER", "AUTHENTICODE_SCRIPT") for t in node.targets):
+            if any(isinstance(t, ast.Name) and t.id in ("PREFLIGHT_SCRIPT", "PREFLIGHT_PYTHON", "WORKER", "AUTHENTICODE_SCRIPT") for t in node.targets):
                 ignore(node.value)  # internal PowerShell wrappers, never screen copy
             if any(isinstance(t, ast.Name) and t.id in ("VS_URL", "SPECS", "HOSTS", "_fields_") for t in node.targets):
                 ignore(node.value)  # fixed vendor download manifest and ctypes structure layouts
@@ -118,6 +118,15 @@ def untranslated_literals(source):
                     if prefix + suffix.value not in english:
                         errors.append((suffix.lineno, prefix + suffix.value))
                 ignore(suffix)
+            elif (name == "message" and node.args and isinstance(node.args[0], ast.BinOp)
+                  and isinstance(node.args[0].left, ast.Constant) and node.args[0].left.value == "disc_image."):
+                # One text for every way a BIN/CUE copy can fail (openrecomp/disc_image.py names them).
+                raised = [line for line in (ROOT / "openrecomp" / "disc_image.py").read_text(encoding="utf-8").splitlines()
+                          if "raise DiscImageError(" in line]
+                kinds = set(re.findall(r'"([a-z]+(?:_[a-z]+)?)"', " ".join(raised)))
+                errors.extend((node.lineno, "disc_image." + kind) for kind in kinds if "disc_image." + kind not in english)
+                assert {"not_disc", "changed", "no_space"} <= kinds
+                ignore(node.args[0])
             elif name == "message" and node.args:
                 for key in ast.walk(node.args[0]):
                     if isinstance(key, ast.Constant) and isinstance(key.value, str) and key.value not in english:
@@ -147,11 +156,11 @@ def untranslated_literals(source):
         "PS2G_NET", "net_used", "session_data", "PS2G_NET_ROLLBACK", "TEKKEN4_NET", "t4_iso_verified", "_iso_verified", "ps2lobby", "_openrecomp_ps2lobby_",
         "set_char", "proto", "buildid", "little", "--game", "--root", "--iso", "--force", "-X", "utf8", "-u",
         "sharp", "software", "d3d11", "Direct3D 11", "unpack", r"\s*[0-9a-fA-F]{64}\s*", "pending-[a-z0-9_]{8}",
-        "ps2core", "gameprofile", "disc_probe", "_openrecomp_ps2core_", "ps2.iso_wrong", "ps2.iso_other_copy",
+        "ps2core", "gameprofile", "disc_probe", "disc_image.", "not_disc", "_openrecomp_ps2core_", "ps2.iso_wrong", "ps2.iso_other_copy",
         "PS2L_GAME", "RECOMPLAUNCHER", "ps2.iso_unknown_disc", "ps2.iso_damaged", "ps2.iso_not_game",
         "ps2.iso_other_disc", "start ", "_online_started_sent", "_online_playing_sent", "invalid_result",
         "end_report", "read_session", "linked",
-        "iso.", "ps2.iso_", "changed", ".support.", "ps2.exit_stuck", "ps2.exit_graphics",
+        "disc_image.", "iso.", "ps2.iso_", "changed", ".support.", "ps2.exit_stuck", "ps2.exit_graphics",
         "zip_invalid", "zip_too_large", "install_busy", "install_failed", "install_invalid",
         "choose_game_folder", "folder_not_install",
         "mixed", "keyboard_controller", "controls_set_local_setup", "controls_set_online_player",  # controls routing IDs
@@ -181,7 +190,7 @@ def untranslated_literals(source):
         "build_game.py", "ps3recomp", "-c", "from Crypto.Cipher import AES",
         "Downloads", "Desktop", "APPDATA", "OPENRECOMP_T4_ROOT", "OPENRECOMP_T5DR_ROOT", "T5_ONLINE_DIR",
         "%USERPROFILE%/Downloads/T5DR-Online-*", "%USERPROFILE%/Desktop/T5DR-Online-*", "T5DR-Online-*",
-        ".json", ".iso", "*.iso", ".pkg", ".rap", ".openrecomp.tmp", "logs\\build_game.log",
+        ".json", ".iso", ".cue", ".bin", "*.iso", ".pkg", ".rap", ".openrecomp.tmp", "logs\\build_game.log",
         "--search", "-Force", "openrecomp", "taskkill", "/T", "/F", "/PID", "W", "L", "LP", "RP", "LK", "RK",  # Tekken button notation (ranked costume buttons)
         "controls_edit.py", "controls_ui.py", "padmap.py", "padnav.py", "__init__.py", ".py", "replays.py", "launcher.log",
         "openrecomp-build.lock", "build.log", "OpenRecomp-FGC", "build_game.py", "build_game_dll.py", "clang-cl", "lld-link", "clang.exe",  # t5_buildlock: the lock file, T5DR's build log, the lock's owner
@@ -258,7 +267,7 @@ def untranslated_literals(source):
         "TEKKEN4_RB_AUDIO_TIMELINE", "TEKKEN4_NET_DELAY_MATCH", "TEKKEN4_NET_SIM_SAFE_WAIT",
         "TEKKEN4_NET_END", "TEKKEN4_NET_SHOTS", "TEKKEN4_NET_DESYNC_DUMP", "TEKKEN4_NET_SIM",
         "compiler", "iso", "udp", "checked", "stopping", "peer", "t4-online", "game", "disc", "SLUS_203.28",
-        "net_preflight.ps1", "t4net_build.json", "check-", "check.ps1", "preflight.json",
+        "net_preflight.ps1", "t4net_build.json", "check-", "check.ps1", "preflight.json", "net_preflight.py", "check.py",
         "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
         "-Tool", "-BuildStamp", "-Iso", "-Elf", "-Output", "-Peer", "-Port", "-AsHost",
         "-RunDir", "-OutputDirectory", "collect_test_logs.ps1", "openrecomp-t4-direct",

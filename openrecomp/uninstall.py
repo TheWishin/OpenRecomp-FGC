@@ -82,6 +82,16 @@ def plan(config, program=None):
                 setup_uninstaller=setup if has_setup else "")
 
 
+def _disc_bin(folder, name, files):
+    """A player's .bin disc copy: beside a .cue, or as big as a disc (the games' own .bin files are small)."""
+    if not name.lower().endswith(".bin"):
+        return False
+    try:
+        return any(f.lower().endswith(".cue") for f in files) or os.path.getsize(os.path.join(folder, name)) > 100_000_000
+    except OSError:
+        return True
+
+
 def _kept_folder(root, stamp):
     return os.path.join(os.path.dirname(os.path.abspath(root)), "OpenRecomp-kept-" + stamp)
 
@@ -113,7 +123,7 @@ def remove_game(game, root, keep_saves=True, stamp=None):
                 kept.append(_move_out(source, os.path.join(kept_root, *relative.split("/"))))
     for folder, dirs, files in os.walk(root):
         for name in files:
-            if name.lower().endswith(NEVER_DELETE):
+            if name.lower().endswith(NEVER_DELETE) or _disc_bin(folder, name, files):
                 source = os.path.join(folder, name)
                 kept.append(_move_out(source, os.path.join(kept_root, "your-files", name)))
     safety.require_removable(root)

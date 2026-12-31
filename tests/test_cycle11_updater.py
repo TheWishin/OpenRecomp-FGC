@@ -146,5 +146,66 @@ class RestartFailureTests(unittest.TestCase):
         self.assertIsNone(u.update_result(self.root))
 
 
+class OwnDriveTests(RestartFailureTests):
+    """Linux: Steam's runtime can show the launcher's folder as a drive of its own. Nothing moves from there to the
+    folder beside it (Windows error 17), so the update is staged inside the launcher's folder. Every case of
+    RestartFailureTests runs here once more with that folder."""
+
+    def setUp(self):
+        real, self.wine, self.apart = os.rename, True, True
+
+        def rename(source, target):
+            if self.apart and Path(source).parent != Path(target).parent:
+                raise OSError(18, "Not same device", str(source), 17)
+            return real(source, target)
+        self.enterContext(mock.patch.dict(u._apart, clear=True))
+        self.enterContext(mock.patch.object(u, "_under_wine", side_effect=lambda: self.wine))
+        self.enterContext(mock.patch.object(u.os, "rename", rename))
+        super().setUp()
+        # The fixture staged beside a folder that did not exist yet: now it does, and the answer is the one inside it.
+        u._apart.clear()
+        os.replace(self.staged.parent.parent, u._work_root(self.root))
+        self.staged = u._work_root(self.root) / "transaction" / "new"
+        self.plan = self.staged.parent / "plan.json"
+        self.plan.write_text(json.dumps(dict(json.loads(self.plan.read_text(encoding="utf-8")), staged=str(self.staged))), encoding="utf-8")
+
+    def test_an_update_is_staged_and_exchanged_inside_the_launcher_folder(self):
+        self.assertEqual(u._work_root(self.root), self.root / ".update")
+        moved = []
+
+        def move(source, target):
+            moved.append((source, target))
+            self.assertIn(self.root, Path(target).parents, "nothing leaves the launcher's folder")
+            os.replace(source, target)
+
+        def restart(root, marker=None):
+            with mock.patch.dict(os.environ, {u.CONFIRM_ENV: json.dumps(marker)}):
+                self.assertTrue(u.confirm_startup(root))
+            return mock.Mock(poll=mock.Mock(return_value=None))
+        with mock.patch.object(u, "follow_setup"):
+            self.assertTrue(u.apply_plan(self.plan, alive=lambda pid: False, processes=lambda root: [],
+                                         restart=restart, move=move, sleep=lambda s: None))
+        self.assertTrue(moved)
+        self.assertEqual(u.local_version(self.root), "v1.2.3")
+        self.assertEqual(u.update_result(self.root)["status"], "updated")
+
+    def test_the_folder_beside_is_used_where_files_can_be_moved_there(self):
+        beside = self.root.with_name("install.update")
+        self.apart = False
+        u._apart.clear()
+        self.assertEqual(u._work_root(self.root), beside)
+        self.apart = True
+        self.assertEqual(u._work_root(self.root), beside, "one answer for the whole run")
+        self.assertEqual([p.name for p in self.root.parent.iterdir()], ["install"], "the trial leaves nothing")
+        self.assertFalse([p for p in self.root.iterdir() if p.name.startswith(".update-")])
+
+    def test_windows_never_tries(self):
+        u._apart.clear()
+        self.wine = False
+        with mock.patch.object(Path, "touch", side_effect=AssertionError("tried")):
+            self.assertEqual(u._work_root(self.root), self.root.with_name("install.update"))
+
+
+
 if __name__ == "__main__":
     unittest.main()

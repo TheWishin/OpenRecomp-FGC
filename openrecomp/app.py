@@ -6,13 +6,14 @@ import os
 import queue
 import sys
 import threading
+import time
 
 from PySide6.QtCore import QObject, QTimer, Property, Qt, QUrl, Signal, Slot
 from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent, QFont, QFontDatabase, QGuiApplication, QIcon, QWindow
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow  # noqa: F401 -- so the scene's root comes back as a QQuickWindow
 
-from . import adapters, file_dialog, game_kinds, i18n, launcher_prefs, manifest as mf, safety, stall, ui_sound
+from . import adapters, file_dialog, game_kinds, i18n, launcher_prefs, manifest as mf, safety, stall, ui_sound, wine
 from .nav import Game, Nav
 from .nav_drawer import ONLINE_IDLE, lobby_activity, setup_activity
 from .pad import HidPlayStationReader, Pads, PlayStationReader, XInputReader
@@ -875,7 +876,10 @@ class Backend(QObject, GameSetupBackend):
         self._sync_timers()
 
     def _tick(self, dt=None):
-        dt = TICK_MS / 1000.0 if dt is None else dt
+        now = time.monotonic()
+        if dt is None:          # the real time since the last tick: holding a button takes as long on a slow PC as on a fast one
+            dt = min(0.25, max(TICK_MS / 1000.0, now - (getattr(self, "_tick_at", None) or now)))
+        self._tick_at = now
         running = any(g.a.running() for g in self.nav.games)
         if any(game_kinds.return_chord(g.m) and g.a.running() for g in self.nav.games):
             if self.pads.return_requested(dt):
@@ -1257,6 +1261,7 @@ def main(argv=None):
     if updater.hold_start(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))):      # again: the helper may have begun meanwhile
         return 0
     os.environ.pop(updater.RESTART_ENV, None)       # only for this start; no game inherits it
+    wine.linux_start(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))      # nothing on Windows
     style_variable = controls_style()
     app = QGuiApplication(sys.argv[:1])
     app.setApplicationName("OpenRecomp-FGC")

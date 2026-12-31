@@ -13,6 +13,7 @@ import os
 import re
 import threading
 
+from .. import disc_image, i18n
 from .base import Adapter
 
 STEP_RE = re.compile(r"^\[(\d+)/(\d+)\]\s+(\w+)\s+-\s+(.*)$")
@@ -199,13 +200,52 @@ class RecompGame(Adapter):
     def _iso_stamp(path):
         return iso_stamp(path)
 
+    def _converting(self, done, total):
+        percent = done * 100 // max(1, total)
+        if percent != self._source_state.get("percent"):
+            self.iso_note = self.message("disc_image.converting", percent=percent)
+            self._source_state = dict(self._source_state, percent=percent)
+
+    def _as_iso(self, path):
+        """A .cue or .bin becomes an ISO in the game folder's "disc" (updates keep it); any other file is itself.
+        Another disc is refused before anything is written."""
+        if not disc_image.convertible(path):
+            return path
+        boot, size = self.core.wanted_disc()
+        found = disc_image.probe(path)[0]
+        if boot and found and found != boot:
+            raise disc_image.DiscImageError("not_disc", boot=found)
+        self._converting(0, 1)
+        iso = disc_image.to_iso(path, os.path.join(self.root, "disc"), size, self._converting)
+        self.iso_note = self.checking_text
+        self._source_state = dict(self._source_state, percent=100)
+        return iso
+
+    def _disc_image_problem(self, error):
+        if error.kind == "not_disc":
+            reason = self.core.other_disc(error.boot) if error.boot else "@disc_image.not_disc"
+            return self.message(self.iso_prefix + "refused", error=reason)
+        return self.message("disc_image." + error.kind, file=i18n.literal(str(error)), mb=error.needed // 1_000_000 + 1)
+
+    def _drop_refused(self, iso, chosen):
+        """The ISO made from a refused copy goes again; the player's file and the ISO in use never do."""
+        try:
+            if iso != chosen and os.path.isfile(iso) and iso != self.core.effective_iso(self.s) \
+                    and disc_image.inside(iso, os.path.join(self.root, "disc")):
+                os.unlink(iso)
+        except OSError:
+            pass                        # it is only in the way of nothing; the next good copy replaces it
+
     def _check_iso(self, path):
         accepted = False
         try:
+            region, chosen = self.region_problem(), path
+            if not region:
+                path = self._as_iso(path)
             before = self._iso_stamp(path)
-            region = self.region_problem()
             ok, reason = (False, region) if region else self.core.verify_iso(path)
             if not ok:
+                self._drop_refused(path, chosen)
                 result = self.message(self.iso_prefix + "refused", error=reason)
             elif before is None or before != self._iso_stamp(path):
                 result = "@" + self.iso_prefix + "changed"
@@ -218,6 +258,8 @@ class RecompGame(Adapter):
                 self._iso_save_pending = (os.path.normcase(os.path.abspath(self.root)), list(before))
                 accepted = True
                 result = "@" + self.iso_prefix + "confirmed"
+        except disc_image.DiscImageError as error:
+            result = self._disc_image_problem(error)
         except Exception as error:  # noqa: BLE001 -- verifier or storage failures remain visible in Build
             result = self.message(self.iso_prefix + "check_failed", error=str(error) or error.__class__.__name__)
         self.iso_note = result

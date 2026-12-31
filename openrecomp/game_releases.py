@@ -101,7 +101,7 @@ def _ps2(game, title, repository, repository_id, name, folder):
         keys=("19f5844ad99435605c4fc6585dbb87a5e620b672c81537830878ed3f2da4a79f",),
         # game/ the built game, save/ memory cards and controls.ini, logs/ with the run lock, .ps2-update its own
         # updater's work folder
-        protected=("game", "save", "logs", "settings.json", ".ps2-update", MARKER),
+        protected=("game", "save", "logs", "disc", "settings.json", ".ps2-update", MARKER),
         keep_inside=("launcher/settings.json",), code=("bin", "data", "engine", "games", "toolchain", "tools"),
         build_bytes=1_100_000_000, named=True, beta=True,      # its build asks for 1 GB free
         markers=("tools/player/build_game.py", "bin/runtime/ps2play.exe", "python/python.exe", "launcher/ps2core.py",
@@ -130,7 +130,7 @@ SOURCES = {
         keys=("19f5844ad99435605c4fc6585dbb87a5e620b672c81537830878ed3f2da4a79f",),
         # 0.1.3: deps/ is part of the release (vendored PS2Recomp + libraries, the build output under it is
         # redone after an update anyway); save/ holds a release folder's memory cards.
-        protected=("game", "generated", "out", "logs", "build", "save", "settings.json", MARKER),
+        protected=("game", "generated", "out", "logs", "build", "save", "disc", "settings.json", MARKER),
         build_bytes=3_600_000_000, markers=("tools/build_game.ps1",),   # 0.1.4: disc 2.7 GB + build 0.8 GB
         # The release asset is OpenRecomp-Tekken4-<tag>.zip (tools/make_release.py); one zip named like the launcher
         # bundle is also taken.
@@ -1107,8 +1107,11 @@ def tree_digest(root, names):
         paths = [base] if os.path.isfile(base) else [os.path.join(d, f) for d, _, fs in os.walk(base) for f in fs]
         for p in sorted(paths):
             h.update(os.path.relpath(p, root).replace("\\", "/").encode("utf-8") + b"\0")
-            with open(p, "rb") as f:
-                h.update(hashlib.sha256(f.read()).digest())
+            try:
+                with open(p, "rb") as f:
+                    h.update(hashlib.sha256(f.read()).digest())
+            except OSError:
+                h.update(b"unreadable")       # an antivirus holds an old file: it differs, and the update replaces it
     return h.hexdigest()
 
 

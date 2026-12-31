@@ -1,6 +1,9 @@
 """Direct beta preflight and session ownership, with fake tools and processes only."""
+import hashlib
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -300,6 +303,40 @@ class DirectBetaTests(unittest.TestCase):
                 mock.patch.object(self.a, "_direct_process", side_effect=run):
             result = self.a._direct_preflight("host", "", threading.Event())
         self.assertEqual(result["checks"], dict.fromkeys(DIRECT_CHECKS, True))
+        # Under Wine and Proton the same check runs on Python: here for real, against a stand-in of Tekken 4's tool.
+        tools = Path(self.temp.name, "t4", "tools")
+        tools.mkdir(parents=True)
+        elf_sha1 = hashlib.sha1(b"elf").hexdigest()
+        (tools / "net_preflight.py").write_text(
+            "import json\nfrom pathlib import Path\nREPORT = " + repr(dict(report, local=dict(identity, elf_sha1=elf_sha1))) + """
+def write_json(path, value):
+    Path(path).write_text(json.dumps(value), encoding="utf-8")
+def new_identity(stamp, iso):
+    return REPORT["local"]
+def preflight(as_host, peer, port, local, timeout, output):
+    assert (as_host, peer, port, local, timeout) == (True, "0.0.0.0", PORT, REPORT["local"], 90)
+    write_json(output, dict(REPORT, peer=local))
+""".replace(" PORT,", " " + str(self.a.direct_port) + ","), encoding="utf-8")
+        elf = Path(self.temp.name, "t4", "game", "disc", "SLUS_203.28")
+        elf.parent.mkdir(parents=True)
+        elf.write_bytes(b"elf")
+        commands = []
+
+        def python(command, cancel, env):
+            commands.append(command)
+            return subprocess.run(command, env=env, check=False).returncode
+
+        with mock.patch.object(self.a, "_direct_user_folder", return_value=self.temp.name), \
+                mock.patch.object(self.a, "_direct_process", side_effect=python), \
+                mock.patch.object(self.a, "root", str(tools.parent)), mock.patch.object(self.a, "_direct_stamp", str), \
+                mock.patch("openrecomp.adapters.t4_online.wine.wine_version", return_value="11.0"):
+            result = self.a._direct_preflight("host", "", threading.Event())
+            self.assertEqual(result["checks"], dict.fromkeys(DIRECT_CHECKS, True))
+            self.assertEqual(json.loads(Path(result["run_dir"], "run_info.json").read_text())["side"], "host")
+            elf.write_bytes(b"another build")
+            with self.assertRaises(DirectCheckError):
+                self.a._direct_preflight("host", "", threading.Event())
+        self.assertEqual([command[0] for command in commands], [sys.executable] * 2)
         self.assertIn("New-T4NetIdentity -BuildStampJson", PREFLIGHT_SCRIPT)
         self.assertIn("Invoke-T4NetPreflight", PREFLIGHT_SCRIPT)
         self.assertIn("Get-FileHash -LiteralPath $Elf -Algorithm SHA1", PREFLIGHT_SCRIPT)

@@ -554,7 +554,7 @@ class T4(T4Controls, T4Support, T4Online, RecompGame):
         home = os.path.expanduser("~")
         # The ISO's own folder first, then Downloads: the T4 game folder is never where a disc image is kept.
         out = [dict(id="iso", label="@t4.iso_row", value=os.path.basename(iso) if ok else "@missing", ok=ok, kind="file",
-                     title="@t4.choose_iso", filter="@t4.iso_filter", exts=[".iso"],
+                     title="@t4.choose_iso", filter="@t4.iso_filter", exts=[".iso", ".cue", ".bin"],
                      dirs=[os.path.dirname(iso) if iso else "", os.path.join(home, "Downloads"), os.path.join(home, "Desktop"), self.root],
                      hint="@iso.hint", note=self.iso_note, busy=self._source_state["running"])]
         folder_note = self._source_state["result"] if self._source_state["id"] == "folder" else ""
@@ -781,10 +781,17 @@ class T4(T4Controls, T4Support, T4Online, RecompGame):
             return "@t4.tools.required"
         return ""
 
+    def _build_by_powershell(self):
+        """Tekken 4 releases from 0.1.7 on build with the Python in their own folder, older ones with PowerShell."""
+        try:
+            return os.path.basename(self.core.build_command("")[0]).lower() == "powershell.exe"
+        except Exception:  # noqa: BLE001 -- whatever keeps the build from starting is said by the start itself
+            return True
+
     def build_start(self, force=False):
         if self._online_work_active() or self.running() or self._building():
             raise RuntimeError("@t4.work_busy")
-        if not wine.powershell_works():          # Wine/Proton: build_game.ps1 cannot run there (always True on Windows)
+        if self._build_by_powershell() and not wine.powershell_works():      # Wine/Proton only (always True on Windows)
             raise RuntimeError("@t4.no_powershell")
         problem = self.build_ready()
         if problem and problem not in self.build_prepares():

@@ -123,6 +123,7 @@ class Nav(ProgressNav, GameSetupNav, Shelf, Hub, MainMenu, Sections, BuildPage, 
         self.update_version = ""
         self.online_rows = {}
         self.source_checks = {}
+        self.source_percent = {}
         self.on_game_preview = on_game_preview
         self.on_game_accept = on_game_accept
         self.on_game_remove = on_game_remove

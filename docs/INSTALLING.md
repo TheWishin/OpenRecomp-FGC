@@ -35,6 +35,8 @@ manifests, locally extracted T4 installs and player-created pictures belong ther
 override outside the launcher program directories. Updating replaces only launcher program
 items and preserves that user directory and registered external game installs.
 
+On Linux and the Steam Deck there is a download of its own; see [Linux and Steam Deck](LINUX_STEAM_DECK.md).
+
 ## First start and T4
 
 No installed game is required to open the launcher. T4 is the first shelf item. Select it

@@ -345,5 +345,28 @@ class GameStepKilled(Killed):
         self.assertEqual(save.read_bytes(), b"player")
 
 
+class HeldOldFile(unittest.TestCase):
+    """An antivirus holds a file of the old version (it cannot be read any more): the update must not stop there."""
+
+    def test_an_unreadable_file_counts_as_a_difference(self):
+        with tempfile.TemporaryDirectory() as temp:
+            for name in ("old", "new"):
+                os.makedirs(os.path.join(temp, name, "tools"))
+                for part in ("a.py", "b.exe"):
+                    with open(os.path.join(temp, name, "tools", part), "wb") as f:
+                        f.write(part.encode())
+            old, new = (os.path.join(temp, name) for name in ("old", "new"))
+            self.assertEqual(gr.tree_digest(old, ["tools"]), gr.tree_digest(new, ["tools"]))
+            real = open
+
+            def held(path, *args, **kw):
+                if str(path) == os.path.join(old, "tools", "b.exe"):
+                    raise OSError(22, "held by the antivirus")
+                return real(path, *args, **kw)
+
+            with mock.patch("builtins.open", held):
+                self.assertNotEqual(gr.tree_digest(old, ["tools"]), gr.tree_digest(new, ["tools"]))
+
+
 if __name__ == "__main__":
     unittest.main()

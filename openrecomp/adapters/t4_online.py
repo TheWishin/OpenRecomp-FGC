@@ -8,6 +8,7 @@ import os
 import queue
 import re
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -70,6 +71,20 @@ if ((Get-FileHash -LiteralPath $Elf -Algorithm SHA1).Hash.ToLowerInvariant() -cn
 }
 $identity | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path (Split-Path -Parent $Output) 'build_identity.json') -Encoding UTF8
 Invoke-T4NetPreflight -AsHost ([bool]$AsHost) -Peer $Peer -Port $Port -Identity $identity -TimeoutSeconds 90 -OutputPath $Output
+'''
+# The same check under Wine and Proton, which have no PowerShell: the tool behind net_preflight.ps1 (Tekken 4 0.1.7 on).
+PREFLIGHT_PYTHON = r'''
+import hashlib, os, runpy, sys
+tool, stamp, iso, elf, output, peer, port, host = sys.argv[1:]
+check = runpy.run_path(tool)
+folder = os.path.dirname(output)
+check["write_json"](os.path.join(folder, "run_info.json"), dict(side="host" if host == "1" else "join", port=int(port), delay="auto"))
+identity = check["new_identity"](stamp, iso)
+with open(elf, "rb") as stream:
+    if hashlib.file_digest(stream, "sha1").hexdigest() != identity["elf_sha1"]:
+        sys.exit("stale_elf")
+check["write_json"](os.path.join(folder, "build_identity.json"), identity)
+check["preflight"](host == "1", peer, int(port), identity, 90, output)
 '''
 
 
@@ -314,7 +329,8 @@ class T4Direct:
         if problem:
             raise DirectCheckError(problem)
         exe, _why = self.core.find_runtime(self.s)
-        tool = os.path.join(self.root, "tools", "net_preflight.ps1")
+        by_python = wine.wine_version() and os.path.isfile(os.path.join(self.root, "tools", "net_preflight.py"))
+        tool = os.path.join(self.root, "tools", "net_preflight.py" if by_python else "net_preflight.ps1")
         stamp = os.path.join(os.path.dirname(exe), "t4net_build.json")
         iso = self.core.effective_iso(self.s)
         elf = os.path.join(self.root, "game", "disc", "SLUS_203.28")
@@ -325,16 +341,19 @@ class T4Direct:
             raise DirectCheckError("@t4.direct_identity_failed") from None
         run_dir = os.path.join(self._direct_user_folder(), "check-" + uuid.uuid4().hex)
         os.makedirs(run_dir)
-        wrapper = os.path.join(run_dir, "check.ps1")
+        wrapper = os.path.join(run_dir, "check.py" if by_python else "check.ps1")
         output = os.path.join(run_dir, "preflight.json")
         with open(wrapper, "w", encoding="utf-8") as stream:
-            stream.write(PREFLIGHT_SCRIPT)
+            stream.write(PREFLIGHT_PYTHON if by_python else PREFLIGHT_SCRIPT)
         command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                    "-File", wrapper, "-Tool", tool, "-BuildStamp", stamp, "-Iso", iso,
                    "-Elf", elf, "-Output", output, "-Peer", address or "0.0.0.0",
                    "-Port", str(self.direct_port)]
         if role == "host":
             command.append("-AsHost")
+        if by_python:
+            command = [sys.executable, "-I", "-X", "utf8", wrapper, tool, stamp, iso, elf, output, address or "0.0.0.0",
+                       str(self.direct_port), "1" if role == "host" else "0"]
         env = dict(os.environ, TEKKEN4_NET_STRICT_HELLO="0", TEKKEN4_NET_DELAY_MATCH="0",
                    TEKKEN4_NET_PORT="0", TEKKEN4_NET_BIND="")
         try:

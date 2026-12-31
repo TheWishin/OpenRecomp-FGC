@@ -104,6 +104,29 @@ class LauncherPerf(unittest.TestCase):
         self.assertEqual(tick.call_count, 1)
         self.assertEqual(poll.call_count, 7)
 
+    def test_a_hold_takes_real_time_on_a_slow_pc(self):
+        """A window that draws only five pictures a second still ends a hold of 1.5 s after 1.5 s, not after 14."""
+        backend, _ = self.backend()
+        now = [50.0]
+        with mock.patch.object(app.time, "monotonic", lambda: now[0]), \
+                mock.patch.object(backend.pads, "poll", return_value=[]), \
+                mock.patch.object(backend, "_in_front", return_value=True), \
+                mock.patch.object(backend.nav, "_finish_hold") as done:
+            backend._tick()
+            backend.nav.holding = dict(id="x")
+            for _ in range(6):
+                now[0] += 0.2
+                backend._tick()
+            done.assert_not_called()
+            for _ in range(3):
+                now[0] += 0.2
+                backend._tick()
+            done.assert_called_once()
+            now[0] += 60                       # the PC slept: one tick is never more than a quarter of a second
+            backend.nav.holding = dict(id="x")
+            backend._tick()
+            self.assertLess(backend.nav.hold, 0.3)
+
     def test_hidden_minimized_and_running_suspend_fast_polling(self):
         backend, adapter = self.backend()
         backend.window = QWindow()

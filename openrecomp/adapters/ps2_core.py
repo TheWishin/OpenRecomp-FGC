@@ -268,18 +268,28 @@ class Core:
             return False, self._disc("ps2.iso_other_copy")
         if kind == "missing":
             return False, i18n.message("ps2.iso_gone", file=i18n.literal(os.path.basename(path)))
+        if path.lower().endswith(".bin"):       # an ISO already, on a drive that cannot give it a second name
+            return False, "@disc_image.rename"
         if not path.lower().endswith(".iso"):
             return False, "@ps2.iso_not_iso"
-        found = self.native.iso_disc_id(path)
+        return False, self.other_disc(self.native.iso_disc_id(path))
+
+    def wanted_disc(self):
+        """(the disc's program, bytes of the ISO or 0): what a .cue/.bin must hold before it is converted."""
+        size = getattr(getattr(self.native, "P", None), "iso_size", 0)
+        return self.profile["boot"], size if isinstance(size, int) else 0
+
+    def other_disc(self, found):
+        """Why an image with the program `found` ("" or None = none was found) is not this game's disc."""
         if found and found != self.profile["boot"]:
             disc = self.game_profile().get("disc")
             other = (disc.get("other") if isinstance(disc, dict) else None) or {}
             name = other.get(found) if isinstance(other, dict) else ""
             serial = found.replace("_", "-").replace(".", "")
             if isinstance(name, str) and name:
-                return False, self._disc("ps2.iso_other_disc", name=i18n.literal(name), found=i18n.literal(serial))
-            return False, self._disc("ps2.iso_unknown_disc", found=i18n.literal(serial))
-        return False, self._disc("ps2.iso_damaged" if found else "ps2.iso_not_game")
+                return self._disc("ps2.iso_other_disc", name=i18n.literal(name), found=i18n.literal(serial))
+            return self._disc("ps2.iso_unknown_disc", found=i18n.literal(serial))
+        return self._disc("ps2.iso_damaged" if found else "ps2.iso_not_game")
 
     # ---------------------------------------------------------------- the two commands
     def build_command(self, iso, force=False):

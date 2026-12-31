@@ -123,7 +123,7 @@ class NavTests(Folder):
         self.nav.device = "kb"
         self.nav._open_picker("source:iso", "@t4.choose_iso", [".iso"], [], "file", "@t4.iso_filter")
         request = self.nav.native_request()
-        self.assertEqual(request["title"], "Choose your Tekken 4 USA disc image (ISO)")
+        self.assertEqual(request["title"], "Choose your Tekken 4 USA disc image (ISO, BIN/CUE)")
         self.assertEqual(request["filters"], [("Tekken 4 disc image (*.iso)", "*.iso"), ("All files (*.*)", "*.*")])
 
     def test_start_folder_is_the_last_one_used(self):
@@ -302,6 +302,55 @@ DRIVE = textwrap.dedent(r'''
 
 
 @unittest.skipUnless(os.name == "nt", "Windows only")
+class WineFolderWindow(unittest.TestCase):
+    """Linux, Steam Deck: Wine's folder window ignores "Open" while its name field is empty. The launcher fills it."""
+    class Dialog:
+        def __init__(self, folder="X:\\games"):
+            self.calls, self.now = [], folder
+
+        def options(self):
+            return 0
+
+        def folder(self):
+            if self.now is None:
+                raise OSError("This PC has no path")
+            return self.now
+
+        def __getattr__(self, name):
+            return lambda *args: self.calls.append((name, *args))
+
+    def configured(self, kind, wine):
+        dialog = self.Dialog()
+        with tempfile.TemporaryDirectory() as start, mock.patch.object(file_dialog.wine, "wine_version", return_value=wine):
+            file_dialog.configure(dialog, "Title", kind, [], start)
+            return [c[0] for c in dialog.calls], ("set_file_name", start) in dialog.calls
+
+    def test_only_a_folder_window_under_wine_gets_the_name(self):
+        self.assertEqual(self.configured("folder", "11.0"), (["set_options", "set_title", "set_folder", "follow_folder", "set_file_name"], True))
+        self.assertEqual(self.configured("folder", None), (["set_options", "set_title", "set_folder"], False))
+        self.assertEqual(self.configured("iso", "11.0"), (["set_options", "set_title", "set_folder"], False))
+
+    @unittest.skipUnless(os.name == "nt", "WINFUNCTYPE")
+    def test_the_name_follows_the_folder_on_show(self):
+        import ctypes
+        dialog = self.Dialog()
+        events = file_dialog._folder_events(dialog)
+        this, pointer = ctypes.addressof(events[0]), ctypes.c_void_p
+        call = lambda slot, *args: file_dialog._call(pointer(this), slot, *args, argtypes=(pointer,) * len(args))
+        out = pointer()
+        for iid, answer in ((file_dialog.IID_IFILE_DIALOG_EVENTS, 0), (file_dialog.IID_IUNKNOWN, 0),
+                            (file_dialog.IID_ISHELL_ITEM, file_dialog.E_NOINTERFACE)):
+            self.assertEqual(call(0, ctypes.byref(file_dialog._guid(iid)), ctypes.byref(out)), answer)
+            self.assertEqual(out.value, this if answer == 0 else None)
+        dialog.now = "X:\\games\\T4"
+        self.assertEqual(call(5, None), 0)
+        self.assertEqual(dialog.calls, [("set_file_name", "X:\\games\\T4")])
+        dialog.now = None
+        self.assertEqual(call(5, None), 0, "a place without a path keeps the last name")
+        self.assertEqual([call(3, None), call(4, None, None), call(6, None), call(8, None)], [0, 0, 0, 0])
+        self.assertEqual(len(dialog.calls), 1)
+
+
 class RealDialog(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

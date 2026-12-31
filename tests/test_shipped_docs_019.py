@@ -7,7 +7,7 @@ from tools import package_release as package
 
 ROOT = Path(__file__).resolve().parents[1]
 PLAYER_PAGES = ("INSTALLING.md", "GAME_SETUP.md", "UPDATES.md", "T4_ONLINE.md", "T5DR_ONLINE.md",
-                "T5DR_COEXISTENCE.md", "TAG2.md", "LOCAL_PLAYERS.md")
+                "T5DR_COEXISTENCE.md", "TAG2.md", "LOCAL_PLAYERS.md", "LINUX_STEAM_DECK.md")
 DEVELOPER_PAGES = ("PACKAGING.md", "INSTALLER.md", "RELEASING.md", "RELEASE_KEYS.md", "HAND_CHECK.md",
                    "ADD_A_GAME.md", "ADD_YOUR_GAME.md", "T4_FIRST_RUN.md", "LOCAL_PLAYERS_DEVELOPMENT.md")
 

@@ -18,7 +18,7 @@ import subprocess
 import threading
 import time
 
-from .. import __version__
+from .. import __version__, wine
 from ..manifest import user_dir
 from .base import NO_WINDOW
 
@@ -108,7 +108,7 @@ class Core:
 
     def problem(self):
         """"" when this install's Core can be used, else why not (a catalog key)."""
-        if os.name != "nt" or not os.path.isfile(powershell()):
+        if os.name != "nt" or not os.path.isfile(powershell()) or wine.wine_version():     # Proton's is a stand-in
             return "@tag2.windows_only"
         try:
             digest, _data = sha256_file(self.core_path())

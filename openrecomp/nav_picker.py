@@ -47,7 +47,7 @@ class Picker:
             key, folder = "folder", path
         else:
             ext = os.path.splitext(path)[1].lower()
-            key, folder = ext if ext in exts else "folder", os.path.dirname(path)
+            key, folder = exts[0] if ext in exts else "folder", os.path.dirname(path)     # .cue and .iso: one folder
         if folder and self.picker_dirs.get(key) != folder:
             self.picker_dirs[key] = folder
             if not self.dry:
@@ -200,7 +200,11 @@ class Picker:
         for gid, game in list(self.source_checks.items()):
             state = game.a.source_state()
             if state.get("running"):
+                if state.get("percent") != self.source_percent.get(gid):      # an ISO is being made: show how far
+                    self.source_percent[gid] = state.get("percent")
+                    changed = True
                 continue
+            self.source_percent.pop(gid, None)
             if state.get("result") == "reload" and self.install:
                 if not self.can_reload_games() or not self._reload_source(game):
                     continue

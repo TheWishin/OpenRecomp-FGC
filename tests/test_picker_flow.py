@@ -95,8 +95,8 @@ class T4Iso(unittest.TestCase):
         nav.device = "kb"
         nav._open_source_picker(source)
         request = nav.native_request()
-        self.assertEqual(request["title"], "Choose your Tekken 4 USA disc image (ISO)")
-        self.assertEqual(request["filters"], [("Tekken 4 disc image (*.iso)", "*.iso"), ("All files (*.*)", "*.*")])
+        self.assertEqual(request["title"], "Choose your Tekken 4 USA disc image (ISO, BIN/CUE)")
+        self.assertEqual(request["filters"], [("Tekken 4 disc image (*.iso; *.cue; *.bin)", "*.iso;*.cue;*.bin"), ("All files (*.*)", "*.*")])
 
     def test_iso_starts_in_the_last_iso_folder_never_the_game_folder(self):
         with tempfile.TemporaryDirectory() as game, tempfile.TemporaryDirectory() as isos:

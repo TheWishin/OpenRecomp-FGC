@@ -205,6 +205,17 @@ class Cards(unittest.TestCase):
         self.assertEqual(main["eta"], "About 3 min left", "125 s for half the build: about 2 more minutes")
         self.assertEqual(main["progress"], 0.5)
 
+    def test_the_ps2_builders_steps_have_names_in_every_language(self):
+        steps = ("verify", "extract", "translate", "compile", "link", "publish")
+        state = dict(running=True, phase="build", fraction=0.1, title="", step_no=[3, 6], line="x",
+                     steps=[dict(k=n, v="@pending") for n in steps])
+        for language in i18n.LANGUAGES:
+            with self.subTest(language=language):
+                line = page(Page(state=state), language).view()["build"]["main"]["stepLine"]
+                self.assertNotIn(": translate", line)
+                self.assertNotIn("@", line)
+                self.assertEqual(len({i18n.text(language, f"build.step.{s}") for s in steps}), 6)
+
     def test_estimate_before_any_progress_is_the_usual_range(self):
         adapter = Page(state=dict(running=True, phase="build", fraction=0.0, title="unpack", step_no=[1, 7], line=""))
         nav = page(adapter)
