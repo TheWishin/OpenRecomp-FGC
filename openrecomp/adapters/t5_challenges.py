@@ -1,10 +1,13 @@
 """Casual preferences and challenge choices delegated to the installed lobby client."""
 import copy
+import importlib
 import inspect
 import math
+import sys
 import time
 
 from .online_family import t4_family
+from .t5_coexist import readonly_imports
 
 
 PREFIX = "feature_challenges:"
@@ -40,8 +43,9 @@ def init(owner):
         first_to=target if type(target) is int and target in FIRST_TO else 1,
         auto_skip=bool(cfg.get("auto_skip_after_round", False)))
     if t4_family(owner):
-        rounds = cfg.get("t4_rounds", 2)
-        owner._t5_challenge_prefs["rounds"] = rounds if type(rounds) is int and 1 <= rounds <= 5 else 2
+        usual = getattr(owner, "online_rounds", 2)
+        rounds = cfg.get("t4_rounds", usual)
+        owner._t5_challenge_prefs["rounds"] = rounds if type(rounds) is int and 1 <= rounds <= 5 else usual
     owner._t5_open_challenges = {}
     owner._t5_ended_challenges = {}
     owner._t5_incoming_challenge = {}
@@ -79,6 +83,43 @@ def _stages(client):
     return [key[:80] for key in values[:200] if isinstance(key, str) and key != "random"] if isinstance(values, list) else []
 
 
+def _stage_table(owner):
+    """The stage table of the installed game's own online client, once that client is loaded."""
+    api = getattr(owner, "_online_api", None)
+    if api is None:
+        return None
+    known = getattr(owner, "_t5_stage_table", None)
+    if known is not None and known[0] is api:   # (an update loads its client anew: another _online_api)
+        return known[1]
+    alias = getattr(owner, "_online_import_name", None)
+    try:
+        name = (alias() if callable(alias) else owner.online_package) + ".fighters"
+        module = sys.modules.get(name)          # (no waiting for another game's import)
+        if module is None:
+            with readonly_imports():
+                module = importlib.import_module(name)
+        owner._t5_stage_table = (api, module.table())
+        return owner._t5_stage_table[1]
+    except Exception:  # noqa: BLE001 -- another release's table: the stages keep their keys
+        return None
+
+
+def _stage_name(table, key):
+    """"Tekken 3 (Arcade History)" for "arcade_tekken3"; "" for a stage the table does not know."""
+    try:
+        name = table.stage_name(key) if table is not None and table.stage(key) else ""
+    except Exception:  # noqa: BLE001
+        name = ""
+    return name[:80] if isinstance(name, str) and name != key else ""
+
+
+def _stage_arcade(table, key):
+    try:
+        return bool((table.stage(key) or {}).get("arcade")) if table is not None else False
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _sender(client):
     for name in ("send_challenge", "challenge"):
         method = getattr(client, name, None)
@@ -92,10 +133,14 @@ def state(owner):
     client = owner._online_client
     ready = _sender(client) is not None
     prefs = dict(owner._t5_challenge_prefs)
+    stages = _stages(client)
+    table = _stage_table(owner) if stages else None
     prefs.update(delay_max=_maximum(client), delay_supported=_ok(client, "multi_challenge_ok"),
                  rounds_supported=t4_family(owner) and _ok(client, "rounds_ok"),
                  casual_supported=_ok(client, "casual_ok"), sets_supported=_ok(client, "casual_sets_ok"),
-                 auto_skip_supported=_ok(client, "auto_skip_ok"), stages=_stages(client),
+                 auto_skip_supported=_ok(client, "auto_skip_ok"), stages=stages,
+                 stage_names={key: name for key in stages for name in [_stage_name(table, key)] if name},
+                 stage_arcade=[key for key in stages if _stage_arcade(table, key)],
                  incoming=copy.deepcopy(owner._t5_incoming_challenge),
                  peer_delay_max={str(p["id"]): _maximum(client, p["id"])
                                  for p in owner._online_players if p.get("id")})
@@ -307,6 +352,9 @@ def event(owner, event):
                 info["wish"]["side"] = wish["side"]
             if isinstance(wish.get("stage"), str):
                 info["wish"]["stage"] = wish["stage"][:80]
+                name = _stage_name(_stage_table(owner), info["wish"]["stage"])
+                if name:
+                    info["wish"]["stage_name"] = name
         owner._t5_incoming_challenge = info
     elif kind == "challenge_update":
         cid = event.get("challenge")

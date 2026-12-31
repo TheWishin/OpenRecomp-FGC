@@ -21,6 +21,7 @@ GROUP_OF = {
     "netcode": "online", "input_delay": "online", "spectators": "online", "spectators_ranked": "online", "auto_spectate": "online",
     "mute": "audio", "sound": "audio", "ui_sounds": "audio", "ui_sound_volume": "audio",
     "training": "offline", "practice": "offline", "unlock_stages": "offline", "unlock_items": "offline",
+    "unlock_jinpachi": "offline",
     "unlock_all": "offline",
     "replays": "replays", "replay_names": "replays", "replay_dir": "replays", "reset:replay_dir": "replays",
     "launcher_update": "updates", "game_updates": "updates", "test_versions": "updates",

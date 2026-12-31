@@ -191,7 +191,7 @@ class BuildTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             out = Path(work) / "Uninstall.exe"
             warnings = mi.compile_program(work, out, "0.1.0", description="test", filename="Uninstall.exe",
-                                          icon=ROOT / "openrecomp" / "ui" / "assets" / "icon.ico")
+                                          icon=mi.PROGRAM_ICON)
             self.assertEqual(warnings, [])
             self.assertEqual(out.read_bytes()[:2], b"MZ")
 

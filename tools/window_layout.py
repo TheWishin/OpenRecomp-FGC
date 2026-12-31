@@ -125,11 +125,13 @@ def real_settings(game, folder):
     more = ("replay_names", "spectators", "spectators_ranked", "auto_spectate")
     values = dict(display="borderless", internal_res=next(iter(RES_NAMES)), vsync=True, shadows=True, effects=True,
                   stage_blur=True, input_delay="auto", training="frames", practice=False, mute=False, replays=True,
-                  unlock_stages=True, unlock_items=True, always_left=False, screen_side="dealt", replay_dir="",
+                  unlock_stages=True, unlock_items=False, unlock_jinpachi=False, always_left=False, screen_side="dealt", replay_dir="",
                   **dict.fromkeys(more, False))
     fake = SimpleNamespace(core=SimpleNamespace(INTERNAL_RES_LABELS=RES_NAMES, DEFAULTS=dict(values),
                                                 SCREEN_SIDES=dict(dealt=0, left=0, right=0)), s=values, config={})
     for name in ("_input_delay_options", "_screen_sides", "_screen_side_setting"):
+        setattr(fake, name, getattr(T5DR, name).__get__(fake))
+    for name in ("_unlocks", "unlocked", "_unlock_settings"):       # the page's own rows, with the single unlocks open
         setattr(fake, name, getattr(T5DR, name).__get__(fake))
     return T5DR.settings(fake)
 

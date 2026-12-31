@@ -203,7 +203,12 @@ def safety(events, *, full=False, worker=False, expected_python=None, extra_root
                 own = sys.executable if worker else expected_python() if expected_python else None
                 owns = own if isinstance(own, (tuple, list)) else (own,)
                 if not own or not any(same_path(command[0], one) for one in owns if one):
-                    event(events, "foreign_python", command=command)
+                    # The launcher's own picture helper (fighter pictures from the player's game files) runs beside the
+                    # build in the launcher's Python. It is no build step; it stays off here like every other program.
+                    helper = Path(command[2]) if not worker and command[1:2] == ["-I"] and len(command) > 2 else None
+                    picture = (helper is not None and helper.name == "t5_art_child.py" and helper.parent.name == "openrecomp"
+                               and same_path(Path(command[0]).parent, helper.parent.parent / "portable"))
+                    event(events, "launcher_picture" if picture else "foreign_python", command=command)
                     raise PermissionError("build attempted a Python outside the game's own install")
                 flags = []
                 rest = list(command[1:])

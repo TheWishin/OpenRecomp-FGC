@@ -9,7 +9,7 @@
 the couch: designed for controller use, with mouse and keyboard support too. Physical-pad acceptance is still required. Button prompts follow the device you
 used last.
 
-**Release 0.1.13.** Download `OpenRecomp-v0.1.13.zip` or `OpenRecomp-FGC-Setup-0.1.13.exe` from
+**Release 0.1.14.** Download `OpenRecomp-v0.1.14.zip` or `OpenRecomp-FGC-Setup-0.1.14.exe` from
 https://github.com/TheWishin/OpenRecomp-FGC/releases. What is new: [CHANGELOG.md](https://github.com/TheWishin/OpenRecomp-FGC/blob/main/CHANGELOG.md).
 
 > OpenRecomp-FGC contains **no game data**: no ISO, no packages, no keys, no BIOS, no translated game code, no game art.
@@ -17,7 +17,7 @@ https://github.com/TheWishin/OpenRecomp-FGC/releases. What is new: [CHANGELOG.md
 
 ## Status
 
-Release 0.1.13. The launcher runs Tekken 5: Dark Resurrection (through an installed T5DR Online) and Tekken 4 (USA)
+Release 0.1.14. The launcher runs Tekken 5: Dark Resurrection (through an installed T5DR Online) and Tekken 4 (USA)
 and has a free slot for more. Online opens the same login and lobby screens as T5DR:
 guest or account login, player list, rooms, chat, quick match and challenges through a T4
 lobby server (Tekken 4) or the T5DR lobby (Tekken 5 DR). Ranked is available when the server enables it and requires an account;
@@ -57,8 +57,8 @@ players need Tekken 4 0.1.5-beta.
 
 ## Install
 
-1. Download `OpenRecomp-FGC-Setup-0.1.13.exe` (installs the launcher) or `OpenRecomp-v0.1.13.zip` from the Releases page
-   (on Linux and Steam Deck `OpenRecomp-v0.1.13-Linux-x64.tar.gz`: extract it and start `play-on-linux.sh`).
+1. Download `OpenRecomp-FGC-Setup-0.1.14.exe` (installs the launcher) or `OpenRecomp-v0.1.14.zip` from the Releases page
+   (on Linux and Steam Deck `OpenRecomp-v0.1.14-Linux-x64.tar.gz`: extract it and start `play-on-linux.sh`).
    Windows may warn once about an unsigned program.
 2. Setup: run it, then start **OpenRecomp-FGC** from the Start menu. Zip: extract **everything** into its own folder
    and open `OpenRecomp-FGC\run.cmd`. Do not run it from inside the zip viewer.

@@ -1,7 +1,8 @@
 // OpenRecomp-FGC Setup and Uninstall (MIT). One source, two programs (tools/make_installer.py builds both):
 //   Setup:     this program with the launcher's files in an ordinary zip archive behind it (zip.h) and a small
 //              resource "SETUP" that names the SHA-256 of the archive's file list (see make_installer.py).
-//   Uninstall: the same program without both; Setup writes it into the install folder.
+//   Uninstall: the same program without both and, built with UNINSTALL_ONLY, without the code that unpacks and
+//              installs; Setup writes it into the install folder.
 // Per-user only: files go to a folder the player can write to (default %LOCALAPPDATA%\Programs\OpenRecomp),
 // shortcuts to the player's Start menu / desktop, the Apps & Features entry to HKEY_CURRENT_USER. No
 // administrator rights, no service, no driver, no packer, nothing downloaded. Player data is never in the
@@ -1554,6 +1555,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     if (!log.empty()) _wfopen_s(&g_log, log.c_str(), L"a, ccs=UTF-8");
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     int code = 2;
+#ifndef UNINSTALL_ONLY
     Payload payload = read_payload();
     if (is_setup()) {
         // ---------------- Setup
@@ -1598,7 +1600,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 code = run_window(payload, o, !registered.empty() || locked);
             }
         }
-    } else {
+    } else
+#endif
+    {
         // ---------------- Uninstall. The program in the install folder cannot delete itself while it runs: it
         // copies itself to the temporary folder, starts that copy and ends; the copy does the work.
         std::wstring me = self_path();

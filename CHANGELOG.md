@@ -3,6 +3,21 @@
 Player-facing changes of OpenRecomp-FGC. The games have their own notes (TheWishin/T5DROnline,
 TheWishin/Tekken4Recomp, TheWishin/tekken5rollback, TheWishin/TekkenTagRollback).
 
+## v0.1.14
+
+- **Fixed: Tekken 5 Rollback and Tekken Tag Rollback gave you a random fighter online instead of yours.** This happened in
+  challenges, invites and rooms after every new login, until you picked the fighter again. Your saved fighter counts now.
+- **T5DR: Unlock everything.** One switch in the settings for the Tekken 5 stages, Jinpachi, Random select and all items.
+  Offline only; your save is backed up first. With the next T5DR version it is on for everybody. Switched off, you
+  choose each one yourself; Jinpachi has a switch of his own now.
+- **The preferred stage shows its real name**, for example "Tekken 3 (Arcade History)" where it said "arcade_tekken3". When
+  you choose one of the old games, the launcher says how it works: both players choose it, START joins, and to leave both
+  hold START and press SELECT. After the login the lobby of Tekken 5 Rollback says where to find Tekken 1, 2 and 3.
+- Tekken 5 Rollback and Tekken Tag Rollback: a casual challenge is played to 3 rounds now, as in the games' own launchers.
+  You can change it in the options as before.
+- The Setup and the uninstall program are built differently now. Some virus scanners had suspected them by
+  mistake.
+
 ## v0.1.13
 
 - **You can now choose your disc copy as BIN/CUE, too, not only as an ISO.** Pick the .cue or the .bin; the launcher makes the ISO by itself in the game folder and checks it. Your own files stay as they are. This works for Tekken Tag Rollback, Tekken 5 Rollback and Tekken 4.

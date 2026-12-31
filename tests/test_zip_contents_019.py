@@ -57,14 +57,14 @@ class LinuxDownload(unittest.TestCase):
     def test_the_archive_is_the_zip_plus_the_start_script(self):
         import tarfile
         with tempfile.TemporaryDirectory() as temp:
-            package = Path(temp, "OpenRecomp-v0.1.13.zip")
+            package = Path(temp, "OpenRecomp-v0.1.14.zip")
             files = {f"{updater.ARCHIVE_TOP}/run.cmd": b"@echo off\r\n", "START_HERE.txt": b"read me\n",
                      f"{updater.ARCHIVE_TOP}/openrecomp/linux/play-on-linux.sh": b"#!/bin/bash\n"}
             with zipfile.ZipFile(package, "w") as archive:
                 for name, data in files.items():
                     archive.writestr(name, data)
             name = make_release.make_linux(package, Path(temp))
-            self.assertEqual(name, "OpenRecomp-v0.1.13-Linux-x64.tar.gz")
+            self.assertEqual(name, "OpenRecomp-v0.1.14-Linux-x64.tar.gz")
             script = f"{updater.ARCHIVE_TOP}/play-on-linux.sh"
             with tarfile.open(Path(temp, name)) as archive:
                 got = {info.name: (archive.extractfile(info).read(), info.mode) for info in archive if info.isfile()}

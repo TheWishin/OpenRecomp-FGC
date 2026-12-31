@@ -1,4 +1,5 @@
 """Challenge options use inert client doubles; no network or game is reachable."""
+import sys
 import unittest
 from unittest import mock
 
@@ -161,6 +162,51 @@ class ChallengePreferencesTests(unittest.TestCase):
         challenges.client_created(owner, owner._online_client)
         self.assertEqual(owner._online_client.calls, [("prefs", 0, "test-stage"), ("skip", True)])
         self.assertEqual(owner._online_client.casual_first_to, 3)
+
+    def named(self, name="test_challenge_names"):
+        """The owner with a loaded client whose stage table knows two stages, one of them an old game."""
+        rows = {"test-stage": dict(name="Test Stage"), "arcade_old": dict(name="Old Game (Arcade History)", arcade=True)}
+        table = mock.Mock(stage=rows.get, stage_name=lambda key: rows[key]["name"])
+        patch = mock.patch.dict(sys.modules, {name + ".fighters": mock.Mock(table=lambda: table)})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.owner._online_api, self.owner.online_package = {}, name
+        self.owner._online_client.casual_stages = lambda: ["test-stage", "arcade_old", "new-stage"]
+
+    def test_stages_are_shown_with_the_names_of_the_installed_client(self):
+        self.named()
+        self.action("challenge_option:stage:arcade_old")
+        state = challenges.state(self.owner)
+        prefs = state["challenge_preferences"]
+        self.assertEqual(prefs["stage_names"], {"test-stage": "Test Stage", "arcade_old": "Old Game (Arcade History)"})
+        self.assertEqual(prefs["stage_arcade"], ["arcade_old"])
+        rows = {r.get("id"): r for r in nav_challenges.rows(mock.Mock(), "game", state, mock.Mock())}
+        row = rows["challenge_stage"]
+        self.assertEqual([text for _, text in row["options"]][1:],
+                         [dict(_literal="Test Stage"), dict(_literal="Old Game (Arcade History)"), dict(_literal="new-stage")])
+        self.assertEqual(row["value"], dict(_literal="Old Game (Arcade History)"))
+        self.assertEqual(row["hint"], dict(_text="online.challenge_arcade_hint",
+                                           _values=dict(stage="Old Game (Arcade History)")))
+        self.assertEqual(rows["challenge_auto_skip"]["hint"], "@online.challenge_preferences_hint")
+        self.action("challenge_option:stage:test-stage")
+        rows = {r.get("id"): r for r in nav_challenges.rows(mock.Mock(), "game", challenges.state(self.owner), mock.Mock())}
+        self.assertEqual(rows["challenge_stage"]["hint"], "@online.challenge_preferences_hint")
+
+    def test_the_opponents_wish_is_shown_with_its_name(self):
+        self.named()
+        for key, name in (("arcade_old", "Old Game (Arcade History)"), ("new-stage", "new-stage")):
+            challenges.event(self.owner, dict(t="challenged", challenge="c", delay={}, wish=dict(stage=key)))
+            wish = challenges.state(self.owner)["challenge_preferences"]["incoming"]["wish"]
+            self.assertEqual(wish["stage"], key)
+            self.assertEqual(nav_challenges._details(dict(wish=wish)),
+                             [dict(k="@online.challenge_stage", v=dict(_literal=name))])
+
+    def test_a_broken_stage_table_leaves_the_keys(self):
+        self.named()
+        for table in (mock.Mock(side_effect=OSError), mock.Mock(return_value=object())):
+            with mock.patch.dict(sys.modules, {"test_challenge_names.fighters": mock.Mock(table=table)}):
+                prefs = challenges.state(self.owner)["challenge_preferences"]
+                self.assertEqual((prefs["stage_names"], prefs["stage_arcade"]), ({}, []))
 
     def test_obsolete_stage_preference_falls_back_to_random(self):
         owner = Owner(dict(casual_stage="unavailable-stage"))

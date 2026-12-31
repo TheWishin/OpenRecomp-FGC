@@ -2,13 +2,16 @@
 """A client loaded from each synthetic game folder and a stub lobby that listens only on loopback."""
 import json
 import os
+import queue
 from pathlib import Path
 import socketserver
 import sys
 import tempfile
 import threading
+import time
 from types import SimpleNamespace
 import unittest
+from unittest import mock
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -228,6 +231,70 @@ class OnlineTests(unittest.TestCase):
         self.assertEqual(t5.chosen_fighter(), "random")
         t5.set_fighter("second")
         self.assertEqual(t5.chosen_fighter(), "second")
+
+    def test_the_lobby_always_knows_the_saved_fighter(self):
+        # Players' report, 2026-12-31: Bryan saved, a new login, a challenge -- and a random fighter in the fight.
+        class Client:
+            def __init__(self, error=None):
+                self.sent, self.error, self.events = [], error, queue.Queue()
+
+            def set_char(self, key):
+                self.sent.append(key)
+                if self.error:
+                    raise self.error
+
+        def settle(game):
+            for _ in range(200):
+                game.online_poll()
+                if not game._online_busy:
+                    return
+                time.sleep(.01)
+            self.fail("the request never came back")
+
+        t5 = self.adapter("t5ps2")
+        t5._online_modules()
+        t5.set_fighter("second")                                  # picked before any login
+        t5.online_poll()
+        first = Client()
+        t5._online_client, t5._online_phase = first, "connecting"
+        t5.online_poll()
+        self.assertEqual(first.sent, [])                          # not before the login is through
+        t5._online_phase = "logged_in"
+        settle(t5)
+        settle(t5)
+        self.assertEqual(first.sent, ["second"])                  # once, without a new pick
+        t5._online_busy = True                                    # another request is on its way
+        t5.set_fighter("first")
+        self.assertEqual(first.sent, ["second"])
+        t5._online_busy = False
+        settle(t5)
+        self.assertEqual(first.sent, ["second", "first"])
+        t5._online_phase = "playing"
+        t5.set_fighter("second")
+        t5._ps2_keep_fighter()
+        self.assertEqual(first.sent, ["second", "first"])         # a running game is left alone
+        again = Client(RuntimeError("locked"))
+        t5._online_client, t5._online_phase = again, "logged_in"
+        settle(t5)
+        settle(t5)
+        self.assertEqual(again.sent, ["second"])                  # a new connection: sent again; a refusal stops nothing
+        self.assertEqual(t5._online_phase, "logged_in")
+        t5._online_client = None
+
+    def test_old_games_are_named_after_the_login_and_a_challenge_has_three_rounds(self):
+        # Players' report, 2026-12-31: "cannot find the Tekken 3 option"; the games' own launchers play to 3 rounds.
+        from openrecomp.adapters import t5_challenges
+        t5 = self.adapter("t5ps2")
+        t5._online_modules()
+        t5._online_init()
+        self.assertEqual(t5._t5_challenge_prefs["rounds"], 3)
+        t5._online_phase, t5._online_message = "logged_in", "@online.logged_in"
+        self.assertEqual(t5.online_state()["message"], "@online.logged_in")      # a client without the old games
+        with mock.patch.object(t5_challenges, "_stages", return_value=["arcade_tekken3"]), \
+                mock.patch.object(t5_challenges, "_stage_arcade", return_value=True):
+            self.assertEqual(t5.online_state()["message"], "@ps2.logged_in_old_games")
+            t5._online_message = "@online.lobby_updated"
+            self.assertEqual(t5.online_state()["message"], "@online.lobby_updated")
 
     def test_loopback_t5(self):
         self.exercise("t5ps2", "0,2,4,2,60,0,1")

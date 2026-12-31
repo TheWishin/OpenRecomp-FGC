@@ -486,11 +486,8 @@ class T5DR(Controls, T5Support, T5Match, Adapter):
             dict(id="mute", label="@mute", options=YES_NO, value=bool(s["mute"]), hint="@mute.hint", lead="@mute.hint"),
             dict(id="replays", label="@save_replays", options=YES_NO, value=bool(s["replays"]),
                  hint="@save_replays.hint", lead="@save_replays.lead"),
-            dict(id="unlock_stages", label="@old_stages", options=YES_NO, value=bool(s["unlock_stages"]),
-                 hint="@old_stages.hint", lead="@offline_only"),
-            dict(id="unlock_items", label="@free_items", options=YES_NO, value=bool(s["unlock_items"]),
-                 hint="@free_items.hint", lead="@offline_only"),
         ]
+        out += self._unlock_settings()
         supported = getattr(self.core, "DEFAULTS", s)
         for sid, label, hint in (("replay_names", "@t5.replay_names", "@t5.replay_names_hint"),
                                  ("spectators", "@t5.spectators", "@t5.spectators_hint"),
@@ -503,6 +500,27 @@ class T5DR(Controls, T5Support, T5Match, Adapter):
             folder = s.get("replay_dir") or ""
             out.append(dict(id="replay_dir", kind="folder", label="@t5.replay_folder", value=folder,
                             display=folder or "@t5.replay_folder_default", hint="@t5.replay_folder_hint"))
+        return out
+
+    def _unlocks(self):
+        """The single unlocks this version of the game knows (Jinpachi came later than the other two)."""
+        return [sid for sid in ("unlock_stages", "unlock_jinpachi", "unlock_items") if sid in getattr(self.core, "DEFAULTS", self.s)]
+
+    def unlocked(self):
+        """One switch for all of them. T5DR has it itself after 1.2.9; before that it stands for the single ones."""
+        if "unlock_all" in getattr(self.core, "DEFAULTS", {}):
+            return bool(self.s.get("unlock_all", True))
+        return all(bool(self.s.get(sid)) for sid in self._unlocks())
+
+    def _unlock_settings(self):
+        everything = self.unlocked()
+        out = [dict(id="unlock_all", label="@t5.unlock_all", options=YES_NO, value=everything,
+                    hint="@t5.unlock_all_hint", lead="@offline_only")]
+        texts = dict(unlock_stages="@old_stages", unlock_items="@free_items", unlock_jinpachi="@t5.unlock_jinpachi")
+        hints = dict(unlock_stages="@old_stages.hint", unlock_items="@free_items.hint", unlock_jinpachi="@t5.unlock_jinpachi_hint")
+        if not everything:      # the single ones count only without it
+            out += [dict(id=sid, label=texts[sid], options=YES_NO, value=bool(self.s.get(sid)), hint=hints[sid],
+                         lead="@offline_only") for sid in self._unlocks()]
         return out
 
     def _screen_sides(self):
@@ -546,7 +564,11 @@ class T5DR(Controls, T5Support, T5Match, Adapter):
             if not isinstance(value, str) or (value and not os.path.isdir(value)):
                 raise ValueError("@t5.replay_folder_missing")
             self._replays = None
-        self.s[sid] = value
+        if sid == "unlock_all" and sid not in getattr(self.core, "DEFAULTS", {}):
+            for single in self._unlocks():
+                self.s[single] = bool(value)
+        else:
+            self.s[sid] = value
         if sid == "internal_res":
             self.s["internal_res_set"] = True
         self.s.save()

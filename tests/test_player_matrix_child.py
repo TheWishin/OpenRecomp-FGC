@@ -122,6 +122,21 @@ class ProcessGuards(unittest.TestCase):
         self.spawn.assert_not_called()
         self.assertTrue(any(row["kind"] == "foreign_python" for row in child.read_events(self.events)))
 
+    def test_the_launchers_picture_helper_is_no_build_step(self):
+        self.guard(expected_python=lambda: str(self.folder / "game/python/python.exe"))
+        launcher = self.folder / "OpenRecomp-FGC"
+        for python, script, kind in ((launcher / "portable/python.exe", launcher / "openrecomp/t5_art_child.py", "launcher_picture"),
+                                     (self.folder / "other/python.exe", launcher / "openrecomp/t5_art_child.py", "foreign_python"),
+                                     (launcher / "portable/python.exe", launcher / "openrecomp/build.py", "foreign_python")):
+            with self.subTest(python=python.parent.name, script=script.name):
+                before = len(child.read_events(self.events))
+                with self.assertRaises(PermissionError):
+                    subprocess.Popen([str(python), "-I", str(script), "{}"])
+                kinds = [row["kind"] for row in child.read_events(self.events)[before:]]
+                self.assertIn(kind, kinds)
+                self.assertEqual("foreign_python" in kinds, kind == "foreign_python")
+        self.spawn.assert_not_called()
+
     def test_crypto_probe_is_exact_and_is_not_converted_into_a_build(self):
         self.guard()
         command = [str(self.folder / "python.exe"), "-I", "-c", "from Crypto.Cipher import AES"]

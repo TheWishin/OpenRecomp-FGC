@@ -36,6 +36,11 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "tools" / "installer"
 LIST_NAME = "OpenRecomp-Setup.txt"       # setup.cpp LIST_NAME
 UNINSTALL_EXE = "Uninstall OpenRecomp.exe"
+# The launcher's picture in sizes from 16 to 128 pixels, for the Setup and the uninstaller. With the launcher's own icon
+# file (one big compressed picture) half of the little uninstaller was picture data, which a virus scanner took for
+# hidden content; with only the three smallest sizes another one suspected it. With this file no scanner reports either
+# program (0.1.14).
+PROGRAM_ICON = SRC / "program.ico"
 LAUNCHER = "OpenRecomp-FGC"
 GAMES = ("T4",)
 MAX_FILES = 60_000                       # a zip without the zip64 extension
@@ -252,11 +257,15 @@ def compile_program(work, out, version, *, listing=None, description, filename, 
     res = rc.with_suffix(".res")
     obj = work / "setup.obj"
     built = work / ("linked_" + out.stem.replace(" ", "_") + ".exe")
+    # /Brepro: the same source gives the same bytes, so the file a virus scan saw is the file that ships.
+    # The uninstaller carries only its own half: with the unpacking code but nothing to unpack, two scanners took it
+    # for a program that hides something (0.1.13). C4505 = the functions left out.
+    only = "/DUNINSTALL_ONLY /wd4505 " if listing is None else ""
     cmd = (f'call "{vcvars()}" >nul && rc.exe /nologo /fo "{res}" "{rc}" && '
-           f'cl.exe /nologo /c /O2 /MT /GS /guard:cf /W4 /EHsc /std:c++17 /utf-8 /DUNICODE /D_UNICODE '
+           f'cl.exe /nologo /c /O2 /MT /GS /guard:cf /Brepro /W4 /EHsc /std:c++17 /utf-8 /DUNICODE /D_UNICODE {only}'
            f'"{SRC / "setup.cpp"}" /Fo"{obj}" && '
            f'link.exe /nologo /OUT:"{built}" /SUBSYSTEM:WINDOWS /MANIFEST:NO /INCREMENTAL:NO /DYNAMICBASE '
-           f'/NXCOMPAT /GUARD:CF /RELEASE /OPT:REF /OPT:ICF "{obj}" "{res}"')
+           f'/NXCOMPAT /GUARD:CF /RELEASE /Brepro /OPT:REF /OPT:ICF "{obj}" "{res}"')
     result = subprocess.run(cmd, shell=True, capture_output=True, text=True, errors="replace", check=False)
     if result.returncode != 0 or not built.is_file():
         raise InstallerError("Compiling the setup failed:\n" + result.stdout + result.stderr)
@@ -280,18 +289,17 @@ def make(bundle, out_dir, version=None, log=print, games=None, name=None):
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     setup = out_dir / (name or f"OpenRecomp-FGC-Setup-{version}.exe")
-    icon = ROOT / "openrecomp" / "ui" / "assets" / "icon.ico"
     with tempfile.TemporaryDirectory(prefix="orsetup-") as work:
         work = Path(work)
         uninstaller = work / "Uninstall_OpenRecomp.exe"
         warnings = compile_program(work, uninstaller, version, description="OpenRecomp-FGC Uninstall",
-                                   filename=UNINSTALL_EXE, icon=icon)
+                                   filename=UNINSTALL_EXE, icon=PROGRAM_ICON)
         files.append((UNINSTALL_EXE, uninstaller.read_bytes()))
         files.sort(key=lambda item: item[0].casefold())
         log(f"packing {len(files)} files...")
         listing = file_list(files, version)
         warnings += compile_program(work, setup, version, listing=listing, description="OpenRecomp-FGC Setup",
-                                    filename=setup.name, icon=icon)
+                                    filename=setup.name, icon=PROGRAM_ICON)
         program = setup.stat().st_size
         unpacked = append_archive(setup, files, listing, progress=lambda i, n: log(f"  {i}/{n}"))
     digest = hashlib.sha256(setup.read_bytes()).hexdigest()

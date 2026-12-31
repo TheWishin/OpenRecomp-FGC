@@ -80,6 +80,7 @@ class PS2Online(T4Online):
     online_family = "t4"                 # the lobby rules of Tekken 4's lobby (online_family.t4_family)
     online_direct_ip = False             # no Direct IP mode: the lobby is the only way to a match
     online_server_env = ""
+    online_rounds = 3                    # casual rounds until the player chooses, as in the game's own launcher
 
     # ---------------------------------------------------------------- the game's own launcher on this PC
     @property
@@ -279,9 +280,36 @@ class PS2Online(T4Online):
             picks = self.config.get("ps2_fighters")
             self.config["ps2_fighters"] = dict(picks if isinstance(picks, dict) else {}, **{self.online_game: key})
             self.config_dirty = True
-            client = getattr(self, "_online_client", None)
-            if callable(getattr(client, "set_char", None)) and not self._online_busy:
-                self._online_submit("set_char", lambda: client.set_char(key))
+            self._ps2_keep_fighter()
+
+    FIGHTER_PHASES = ("logged_in", "searching", "result", "result_sent")
+
+    def _ps2_keep_fighter(self):
+        """The lobby knows a fighter only as long as the connection lasts, and a challenge, an invite and a room carry
+        none: after a new login a player with Bryan saved got a random fighter (players' report, 2026-12-31). So the
+        saved one is sent after every login, and after a pick that came while another request was on its way."""
+        client = getattr(self, "_online_client", None)
+        if (client is None or self._online_busy or self._online_phase not in self.FIGHTER_PHASES
+                or not callable(getattr(client, "set_char", None))):
+            return
+        key = self.chosen_fighter()
+        if getattr(client, "openrecomp_fighter", None) == key:
+            return
+
+        def work():
+            try:
+                return client.set_char(key)
+            except Exception as error:  # noqa: BLE001 -- a refusal (a ranked set keeps its fighters) stops nothing
+                if self._online_transport_error(error):
+                    raise
+                return None
+        client.openrecomp_fighter = key
+        self._online_submit("set_char", work)
+
+    def online_poll(self):
+        changed = super().online_poll()
+        self._ps2_keep_fighter()
+        return changed
 
     def _online_game_check(self):
         """As Tekken 4's, but by this folder's own run lock (ps2.PS2._game_process_running says why)."""
@@ -439,5 +467,7 @@ class PS2Online(T4Online):
             state["message"] = i18n.message("ps2.online_setup_hint", name=i18n.literal(self.core.profile["name"]))
         elif state.get("message") == "@t4.lobby_no_server":
             state["message"] = i18n.message("ps2.lobby_no_server", name=i18n.literal(self.core.profile["name"]))
+        elif state.get("message") == "@online.logged_in" and (state.get("challenge_preferences") or {}).get("stage_arcade"):
+            state["message"] = "@ps2.logged_in_old_games"       # players looked for "Tekken 3" and did not find it
         state["capabilities"].update(direct_available=False, t4_lobby=False, ps2_lobby=True)
         return state

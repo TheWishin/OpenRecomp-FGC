@@ -302,7 +302,7 @@ def untranslated_literals(source):
     # Exact native-client actions, payload fields and runtime names. Display contexts
     # are checked above even when their value is a recognized protocol token.
     technical.update({
-        ".t5_accounts", ".t5_challenges", ".t5_community", ".t5_profiles", ".t5_rules", ".t5_spectating",
+        ".fighters", ".t5_accounts", ".t5_challenges", ".t5_community", ".t5_profiles", ".t5_rules", ".t5_spectating",
         ".t5_tournaments", "__file__", "_account_blocks", "_game_guard", "_online_account", "_online_api",
         "_online_authorized", "_online_busy", "_online_challenge", "_online_character_locked",
         "_online_community_pair", "_online_community_prefs", "_online_driver", "_online_driver_busy",
@@ -409,7 +409,7 @@ def untranslated_literals(source):
         "tour_list", "tour_notice", "tour_option", "tour_option:", "tour_refresh", "tour_refresh_detail",
         "tour_refresh_detail:", "tour_select", "tour_select:", "tour_select_set", "tour_select_set:",
         "tour_standing:", "tour_start:", "tournament", "tournaments", "training", "training_ok", "udp_blocked",
-        "udp_unreachable", "unblock", "unlock_items", "unlock_stages", "unverified", "unwatch", "up", "value",
+        "udp_unreachable", "unblock", "unlock_items", "unlock_jinpachi", "unlock_stages", "unverified", "unwatch", "up", "value",
         "verb", "version", "version_tag", "void", "voids_24h", "vsync", "warning", "watch",
         "watch-status.json", "watch-verdict.json", "welcome", "when", "win", "win_rate", "win0", "win1",
         "window", "window1080", "window1440", "winner", "winrate", "wins", "wins_needed", "wish", "wrong",

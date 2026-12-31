@@ -37,9 +37,13 @@ def rows(nav, g, state, action):
         out.append(_cycler(nav, g, "side", "@online.challenge_side", choices, "any" if side is None else str(side), hint))
         if prefs.get("stages"):     # (a server without stage choice, e.g. Tekken 4's: only Random -- no row)
             choices = [("random", "@online.challenge_random_stage")]
-            choices += [(stage, i18n.literal(stage)) for stage in prefs.get("stages") or []]
+            names = prefs.get("stage_names") or {}
+            choices += [(stage, i18n.literal(names.get(stage) or stage)) for stage in prefs.get("stages") or []]
             current = prefs.get("stage") if prefs.get("stage") in [key for key, _ in choices] else "random"
-            out.append(_cycler(nav, g, "stage", "@online.challenge_stage", choices, current, hint))
+            old_game = current in (prefs.get("stage_arcade") or [])     # Tekken 1, 2, 3: with their own way in and out
+            out.append(_cycler(nav, g, "stage", "@online.challenge_stage", choices, current,
+                               i18n.message("online.challenge_arcade_hint", stage=names.get(current) or current)
+                               if old_game else hint))
     if prefs.get("auto_skip_supported"):
         out.append(_cycler(nav, g, "auto_skip", "@online.challenge_auto_skip", [("off", "@off"), ("on", "@on")],
                            "on" if prefs.get("auto_skip") else "off", hint))
@@ -74,7 +78,7 @@ def _details(info):
         details.append(dict(k="@online.challenge_side", v="@online.challenge_p1" if wish["side"] == 0 else "@online.challenge_p2"))
     if wish.get("stage"):
         details.append(dict(k="@online.challenge_stage", v="@online.challenge_random_stage" if wish["stage"] == "random"
-                            else i18n.literal(wish["stage"])))
+                            else i18n.literal(wish.get("stage_name") or wish["stage"])))
     return details
 
 
